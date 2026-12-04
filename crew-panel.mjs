@@ -1,0 +1,195 @@
+import { crewRoles, crewSteps } from './crew-model.mjs';
+import { crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
+
+const legacyStages = ['Start', 'Research', 'Architecture', 'Development', 'Code review', 'Testing',
+  'Acceptance', 'Documentation', 'Merge and release', 'Cleanup', 'Cleanup review'];
+const legacyRoles = ['user', 'developer', 'architect', 'developer', 'reviewer', 'tester',
+  'architect', 'developer', 'developer', 'developer', 'reviewer'];
+const timeLabel = (date) => date && Number.isFinite(Date.parse(date))
+  ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(date)) : '';
+const duration = (from, to) => {
+  const minutes = Math.floor((Date.parse(to) - Date.parse(from)) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 1) return '';
+  const hours = Math.floor(minutes / 60);
+  return (hours ? hours + ' h ' : '') + minutes % 60 + ' min';
+};
+
+function display(view) {
+  if (view.crew) return { plan: view.crew, steps: crewSteps(view.crew), progress: view.progress };
+  const progress = view.progress;
+  return {
+    plan: { split: false, subfeatures: [], enabledRoles: view.roles?.map(({ id }) => id) ?? [], team: view.choices ?? {} },
+    steps: legacyStages.map((label, index) => ({ id: String(index), key: String(index), label, role: legacyRoles[index] })),
+    progress: {
+      ...progress,
+      step: progress.current == null ? null : String(progress.current),
+      completed: (progress.completed ?? []).map(String),
+      rework: progress.rework ? { ...progress.rework, from: String(progress.rework.from) } : null,
+      history: (progress.history ?? []).map((event) => ({ ...event, step: String(event.stage ?? event.current ?? '') })),
+    },
+  };
+}
+
+export function renderCrewPanel(root, view, api, layout) {
+  const { plan, steps, progress } = display(view);
+  const { mode, opened } = layout;
+  const waiting = progress.kind === 'waiting';
+  const stopped = progress.kind === 'stopped';
+  const done = progress.kind === 'done' || progress.finished;
+  const accepted = progress.completed.includes(view.crew ? 'acceptance' : '6');
+  const terminal = done || stopped;
+  const current = steps.find(({ key }) => key === progress.step);
+  const activeRole = current?.role;
+  const name = (role) => crewRoles.find(({ id }) => id === role)?.label ?? 'You';
+  const provider = (id) => api.harnesses?.describe(id)?.name ?? (id === 'codex' ? 'Codex' : id);
+  const assignment = (role) => {
+    const choice = plan.team?.[role];
+    const info = plan.modelInfo?.[role];
+    return { name: name(role), model: info?.label ?? choice?.model, level: choice?.thinking, levels: info?.levels ?? [],
+      provider: choice ? provider(choice.harness) : '' };
+  };
+  const state = terminal ? (stopped ? 'stopped' : 'done') : waiting ? 'waiting' : 'active';
+  const heading = stopped ? 'Stopped' : done ? (accepted ? 'Accepted' : 'Completed')
+    : progress.step === 'split' ? 'Confirm subfeatures' : progress.step === 'confirm' ? 'Confirm the launch'
+      : (current?.label ?? 'Preparing the plan') + (progress.round > 1 ? ' · round ' + progress.round : '');
+
+  function row(label, status, meta = '', css = '', count = '') {
+    const description = { done: 'Done', active: 'In progress', queued: 'Upcoming', rework: 'Sent back', waiting: 'Waiting for you', stopped: 'Stopped' }[status];
+    return '<div class="cc-plan-row cc-' + status + ' ' + css + '"><span class="cc-plan-icon" role="img" aria-label="' + description + '">'
+      + crewIcon(status) + '</span>' + (count ? '<span class="cc-plan-number">' + count + '</span>' : '')
+      + '<span class="cc-plan-name">' + html(label) + '</span>' + (meta ? '<small>' + html(meta) + '</small>' : '') + '</div>';
+  }
+  function step(rowStep, nested = false) {
+    const selected = progress.step === rowStep.key;
+    const rewound = progress.rework?.from === rowStep.key;
+    const status = selected ? (waiting ? 'waiting' : 'active') : rewound ? 'rework'
+      : progress.completed.includes(rowStep.key) ? 'done' : 'queued';
+    const meta = selected ? (duration(progress.stepStartedAt, new Date().toISOString()) || (waiting ? 'your call' : ''))
+      : rewound ? 'sent back' : rowStep.role === 'user' && status !== 'done' ? 'your call' : '';
+    return row(rowStep.label + (selected && progress.round > 1 ? ' · round ' + progress.round : ''),
+      status, meta, nested ? 'cc-plan-nested' : '');
+  }
+
+  const groups = plan.subfeatures.map((part, index) => {
+    const subfeature = index + 1;
+    const nested = steps.filter((item) => item.subfeature === subfeature);
+    const completed = nested.length > 0 && nested.every((item) => progress.completed.includes(item.key));
+    const active = current?.subfeature === subfeature;
+    return { part, nested, subfeature, completed, active };
+  });
+  const before = steps.filter((item) => item.group === 'before');
+  const after = steps.filter((item) => item.group === 'after');
+  const segment = (status) => '<i class="cc-segment-' + status + '"></i>';
+  const segmentStep = (item) => segment(progress.step === item.key ? (progress.rework ? 'rework' : state)
+    : progress.completed.includes(item.key) ? 'done' : 'queued');
+  const allSegments = plan.split ? before.map(segmentStep).join('')
+    + groups.map((group) => segment(group.active ? (progress.rework ? 'rework' : state) : group.completed ? 'done' : 'queued')).join('')
+    + after.map(segmentStep).join('') : steps.map(segmentStep).join('');
+  const bar = '<div aria-hidden="true" class="cc-progress-bar">' + allSegments + '</div>';
+  const planHeader = '<h3 class="cc-section-title">Plan' + (timeLabel(progress.startedAt) ? '<small>started '
+    + html(timeLabel(progress.startedAt)) + '</small>' : '') + '</h3>';
+  const groupedPlan = plan.split ? before.map((item) => step(item)).join('')
+    + '<h4 class="cc-plan-group">Subfeatures<small>' + groups.filter((item) => item.completed).length + ' of ' + groups.length + ' done</small></h4>'
+    + (groups.length ? groups.map((group) => {
+      const label = row(group.part, group.active ? 'active' : group.completed ? 'done' : 'queued',
+        group.active ? 'in progress' : '', group.active ? 'cc-group-open' : '', group.subfeature);
+      const rows = group.nested.map((item) => step(item, true)).join('');
+      return terminal && rows ? '<details class="cc-plan-details"><summary>' + label + '</summary>' + rows + '</details>'
+        : label + (group.active ? rows : '');
+    }).join('')
+      : row(progress.step === 'split' ? 'Confirm the proposed split' : 'To be planned', progress.step === 'split' ? 'waiting' : 'queued'))
+    + after.map((item) => step(item)).join('') : steps.map((item) => step(item)).join('');
+
+  const now = assignment(activeRole);
+  const waitText = progress.waiting || (waiting ? 'Waiting for you · reply in chat' : 'In progress');
+  let card = '';
+  if (terminal) {
+    const elapsed = duration(progress.startedAt, progress.updatedAt);
+    card = '<section class="cc-now cc-end"><h3>' + crewIcon(state, 24) + html(heading) + '</h3>'
+      + (elapsed || groups.length ? '<small>' + html([elapsed, groups.length ? groups.length + ' subfeatures' : ''].filter(Boolean).join(' · ')) + '</small>' : '')
+      + (progress.summary ? '<p>' + html(progress.summary) + '</p>' : '')
+      + ((progress.facts ?? []).length ? '<dl>' + progress.facts.map(({ label, value }) => '<dt>' + html(label) + '</dt><dd>' + html(value) + '</dd>').join('') + '</dl>' : '') + '</section>';
+  } else {
+    const elapsed = duration(progress.stepStartedAt, new Date().toISOString());
+    card = '<section class="cc-now"><div class="cc-now-lead">'
+      + (current?.subfeature ? '<div class="cc-now-meta"><small>Subfeature ' + current.subfeature + ' of ' + groups.length
+        + '</small><small>' + html(elapsed) + '</small></div><p class="cc-current-piece">' + html(current.name) + '</p>' : '')
+      + '<h3>' + html(heading) + '</h3><p class="cc-now-state">' + (waiting ? crewIcon('waiting', 14) : '<span class="cc-pulse"></span>') + html(waitText) + '</p></div>'
+      + bar
+      + (activeRole && activeRole !== 'user' ? '<div class="cc-current-role"><span class="cc-role-tile">' + crewIcon(activeRole) + '</span>'
+        + '<div><small>' + html([now.name, now.provider].filter(Boolean).join(' · ')) + '</small><p>' + html(now.model ?? '') + '</p></div>'
+        + (now.level ? '<small class="cc-reasoning">' + (now.levels.length ? crewMeter(now.levels, now.level) : '') + html(crewLevel(now.level)) + '</small>' : '') + '</div>' : '') + '</section>';
+  }
+  const rework = progress.rework ? '<div class="cc-rework-callout">' + crewIcon('rework')
+    + '<div>Sent back for rework' + (progress.rework.reason ? '<small>' + html(progress.rework.reason) + '</small>' : '') + '</div></div>' : '';
+  const team = plan.enabledRoles.filter((role) => !view.crew || plan.stages.some((item) => item.role === role)).map((role) => {
+    const detail = assignment(role);
+    const roleSteps = steps.filter((item) => item.role === role);
+    const roleState = activeRole === role ? (waiting ? 'waiting' : 'working')
+      : roleSteps.length && roleSteps.every((item) => progress.completed.includes(item.key)) ? 'done' : 'queued';
+    const details = [detail.provider, detail.model, detail.level ? crewLevel(detail.level) : ''].filter(Boolean).join(' · ');
+    const assignedStages = [...new Set(roleSteps.map(({ label }) => label))].join(' · ');
+    return '<div class="cc-team-person' + (activeRole === role ? ' cc-on' : '') + '">' + crewIcon(role) + '<div>'
+      + html(detail.name) + (details ? '<small>' + html(details) + '</small>' : '')
+      + (assignedStages ? '<small class="cc-role-assignments" hidden>' + html(assignedStages) + '</small>' : '')
+      + '</div><small>' + roleState + '</small></div>';
+  }).join('');
+  const history = terminal && progress.history?.length ? '<section class="cc-history"><h3 class="cc-section-title">History</h3>'
+    + progress.history.map((event) => {
+      const entry = steps.find(({ key }) => key === event.step);
+      return '<p><time>' + html(timeLabel(event.at)) + '</time>'
+        + html([entry?.name, entry?.label, event.round > 1 ? 'round ' + event.round : '',
+          event.note || event.kind].filter(Boolean).join(' · ')) + '</p>';
+    }).join('') + '</section>' : '';
+  const contents = '<div class="cc-panel-content"><div class="cc-now-column">' + card + rework + '</div><section class="cc-plan">'
+    + planHeader + groupedPlan + '</section>' + (team ? '<section class="cc-panel-team"><h3 class="cc-section-title">Team'
+      + '<button class="cc-text-button cc-roles-action" type="button" data-cc-action="roles" aria-expanded="false">Roles</button></h3><div class="cc-team-rows">'
+      + team + '</div></section>' : '') + history + '</div>';
+  const marker = '<span class="cc-panel-label">' + crewIcon('crew', 12) + 'Crew' + (terminal ? ' · finished' : '') + '</span>';
+  const action = (actionName, icon, label) => '<button type="button" class="cc-icon-button" data-cc-action="' + actionName
+    + '" aria-label="' + label + '" title="' + label + '">' + crewIcon(icon) + '</button>';
+  const menu = action('menu', 'more', 'More');
+  if (mode === 'rail') {
+    root.innerHTML = '<header class="cc-panel-header"><div>' + marker + '<p>' + html(view.title) + '</p></div>'
+      + action('collapse', 'strip', 'Collapse to strip') + menu + '</header>' + contents;
+  } else if (opened) {
+    root.innerHTML = '<div class="cc-strip"><header class="cc-panel-header"><div>' + marker + '<p>' + html(view.title) + '</p></div>'
+      + menu + action('toggle', 'up', 'Collapse') + '</header></div><section class="cc-sheet">' + contents + '</section>';
+  } else {
+    root.innerHTML = '<div class="cc-strip"><button type="button" class="cc-strip-toggle" aria-expanded="' + Boolean(opened)
+      + '" data-cc-action="toggle">' + crewIcon(state) + '<span class="cc-strip-copy"><span>Crew · ' + html(view.title)
+      + '</span><span>' + (current?.subfeature ? '<small class="cc-strip-index">' + current.subfeature + '/' + groups.length + '</small>' : '')
+      + '<strong>' + html(heading) + '</strong></span></span>'
+      + bar + '<small>' + (!terminal ? html(waitText) : '') + '</small>' + crewIcon('down') + '</button></div>';
+  }
+  root.onclick = async (event) => {
+    const control = event.target.closest('[data-cc-action]');
+    if (!control) return;
+    const cmd = control.dataset.ccAction;
+    if (cmd === 'toggle' || cmd === 'collapse') { layout.change(cmd); return; }
+    if (cmd === 'roles') {
+      const show = control.getAttribute('aria-expanded') !== 'true';
+      control.setAttribute('aria-expanded', String(show));
+      for (const item of root.querySelectorAll('.cc-role-assignments')) item.hidden = !show;
+    }
+    if (cmd === 'menu') {
+      const existing = root.querySelector('.cc-panel-menu');
+      if (existing) { existing.remove(); return; }
+      const items = document.createElement('div');
+      items.className = 'cc-panel-menu';
+      items.innerHTML = '<button type="button" class="cc-option" data-cc-action="copy">Copy run summary</button>'
+        + (mode === 'strip' && layout.canExpand ? '<button type="button" class="cc-option" data-cc-action="rail">Show side panel</button>' : '');
+      control.parentElement.append(items);
+      items.querySelector('button')?.focus();
+    }
+    if (cmd === 'rail') layout.change('rail');
+    if (cmd === 'copy') {
+      try {
+        await navigator.clipboard.writeText([view.title, heading, progress.summary || progress.waiting].filter(Boolean).join('\n'));
+        root.querySelector('.cc-panel-menu')?.remove();
+      } catch {
+        control.textContent = 'Could not copy';
+      }
+    }
+  };
+}

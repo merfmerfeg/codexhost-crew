@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 2,
+  "id": "big-feature-panel",
+  "name": { "en": "Crew", "zh-CN": "Crew" },
+  "version": "1.0.10",
+  "author": "merfmerfeg",
+  "repository": "https://github.com/merfmerfeg/codexhost-crew",
+  "description": {
+    "en": "Launch a configurable crew and follow its stages, subfeatures, and team beside the coordinator thread.",
+    "zh-CN": "组建可配置的代理团队，在协调会话旁跟踪阶段、子任务和分工。"
+  },
+  "details": {
+    "en": "Select **Crew** next to the chat composer to start from your draft, including images. Choose a **Bug fix**, **Feature**, or **Large feature** preset, then assign harnesses and models to the roles you need.\n\nA coordinator opens a new thread and asks you to confirm the plan. For larger changes, split the work into subfeatures and follow each stage in the Crew panel.",
+    "zh-CN": "点击聊天输入框旁的 **Crew**，即可使用当前草稿及其中的图片创建任务。选择 **Bug fix**、**Feature** 或 **Large feature** 预设，再为所需角色分配代理和模型。\n\n协调者会打开新会话并请你确认计划。较大的改动可以拆成多个子任务，并在 Crew 面板中跟踪各阶段的进度。"
+  },
+  "categories": ["workflow"],
+  "icon": "assets/crew-icon.png",
+  "screenshots": ["assets/crew-launch.png", "assets/crew-progress.png"],
+  "desktop": { "apiVersion": 1, "script": "desktop.js", "style": "desktop.css" },
+  "web": { "apiVersion": 1, "entry": "web.mjs", "style": "desktop.css" },
+  "backend": { "apiVersion": 1, "entry": "backend.mjs" }
+}
