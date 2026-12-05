@@ -1,4 +1,4 @@
-# Crew 1.1.2
+# Crew 1.1.3
 
 Set up a Crew from the composer and customize who does the work, which stages run, and what instructions each agent receives.
 

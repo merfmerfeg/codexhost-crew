@@ -14,7 +14,7 @@ Choose the roles, providers, and models for your run. The coordinator asks you t
 
 Use **Edit roles** and **Edit stages** in the launcher to customize prompts, add roles and stages, or change the order of work.
 
-[Launch dialog preview](assets/crew-launch.png) · [Progress panel preview](assets/crew-progress.png)
+[Launch dialog](assets/crew-launch.png) · [Role editor](assets/crew-roles.png) · [Stage editor](assets/crew-stages.png) · [Progress panel](assets/crew-progress.png)
 
 ## Documentation
 
