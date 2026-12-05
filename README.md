@@ -1,8 +1,18 @@
 # Crew for CodexHost
 
-Crew coordinates coding agents through the stages you select. Open **Crew** next to the composer, choose a preset or assign each stage yourself, and pick a provider and model for each role. The coordinator asks you to confirm the plan in a new thread. The Crew panel shows the current stage and subfeature.
+Crew coordinates coding agents through the stages you select and shows their progress beside the chat.
 
-Download [crew.zip from GitHub Releases](https://github.com/merfmerfeg/codexhost-crew/releases/latest/download/crew.zip) and choose **Plugins → Import plugin → Local .zip** in standalone CodexHost or CodexHost Web. Open a local project with an available Codex harness. Start with **Bug fix** to try development, review, testing, and cleanup.
+## Install
+
+In standalone CodexHost or CodexHost Web, open **Plugins → Marketplace**, search for **Crew**, and select **Install**. Use the [installation guide](docs/operation.md) to import a local build.
+
+## First run
+
+Open a local project with an available Codex harness. Select **Crew** next to the composer and try the **Bug fix** preset for development, review, testing, and cleanup.
+
+Choose the roles, providers, and models for your run. The coordinator asks you to confirm the plan in a new thread. The Crew panel shows the current stage and subfeature.
+
+Use **Edit roles** and **Edit stages** in the launcher to customize prompts, add roles and stages, or change the order of work.
 
 [Launch dialog preview](assets/crew-launch.png) · [Progress panel preview](assets/crew-progress.png)
 
@@ -11,5 +21,3 @@ Download [crew.zip from GitHub Releases](https://github.com/merfmerfeg/codexhost
 - [Documentation index](docs/index.md)
 - [Installation, testing, and publishing](docs/operation.md)
 - [Release notes](docs/release-notes.md)
-
-ZIP import and model discovery were verified in CodexHost Web 0.34.0 on Windows. Run `npm test` with Node.js 24.

@@ -1,5 +1,7 @@
-import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, crewRoles, crewStages, checkedCrewPlan } from './crew-model.mjs';
+import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, checkedCrewPlan } from './crew-model.mjs';
 import { crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
+import { openCrewEditor } from './crew-editor.mjs';
+import { crewConfiguration, defaultCrewLibrary } from './crew-library.mjs';
 
 const presetKey = 'crew.custom-presets';
 const lastRunKey = 'crew.last-plan';
@@ -10,7 +12,6 @@ const getStored = (key, fallback) => {
 const setStored = (key, value) => {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Read-only browser storage. */ }
 };
-const roleName = (id) => crewRoles.find((role) => role.id === id)?.label ?? 'You';
 const button = (className, action, content, attributes = '') =>
   '<button type="button" class="' + className + '" data-do="' + action + '" ' + attributes + '>' + content + '</button>';
 const check = (action, id, checked, name, disabled = false) => '<input type="checkbox" class="cc-check" data-do="' + action + '" data-id="' + id
@@ -47,9 +48,10 @@ export function activateLauncher(api) {
       ${button('cc-button cc-secondary', 'close', 'Cancel')}
       <button type="submit" class="cc-button cc-primary">Launch crew</button>
     </footer>
-  </form>`;
+  </form><section class="cc-editor" hidden></section>`;
   document.body.append(dialog);
   const form = dialog.querySelector('form');
+  const editorRoot = dialog.querySelector('.cc-editor');
   const body = dialog.querySelector('.cc-dialog-body');
   const taskField = form.elements.namedItem('description');
   const splitField = form.elements.namedItem('split');
@@ -77,8 +79,11 @@ export function activateLauncher(api) {
   let pieces;
   let attachments;
   let preset;
-  let customPresets = getStored(presetKey, []);
-  if (!Array.isArray(customPresets)) customPresets = [];
+  let library = defaultCrewLibrary();
+  let libraryReady = false;
+  let libraryProblem = '';
+  let libraryRequest;
+  let editor;
   let openRole;
   let menu;
   let providerIds = [];
@@ -144,11 +149,17 @@ export function activateLauncher(api) {
     return info?.ready && info.models.length ? info : undefined;
   };
   const modelFor = (choice) => availableProvider(choice?.harness)?.models.find(({ id }) => id === choice?.model);
-  const seq = () => crewStages.filter(({ id }) => Object.hasOwn(assignments, id));
+  const seq = () => library.stages.filter(({ id }) => Object.hasOwn(assignments, id));
   const needed = (role) => Object.values(assignments).includes(role);
-  const activeRoles = () => crewRoles.map(({ id }) => id).filter(needed);
+  const activeRoles = () => library.roles.map(({ id }) => id).filter(needed);
   const preferredOpenRole = () => needed('developer') ? 'developer' : activeRoles()[0];
-  const roleTag = (role) => crewIcon(role, 12) + html(roleName(role));
+  const roleTag = (id) => {
+    const role = library.roles.find((entry) => entry.id === id);
+    const label = html(role?.label ?? 'You');
+    return crewIcon(role?.icon ?? 'user', 12) + '<span title="' + label + '">' + label + '</span>';
+  };
+  const editButton = (mode) => button('cc-text-button cc-library-edit', 'edit-' + mode, crewIcon('edit') + 'Edit ' + mode,
+    libraryReady ? '' : 'disabled');
   const levelContent = (model, level) => model?.thinking.length
     ? crewMeter(model.thinking, level) + html(crewLevel(level) || 'Default') : 'No levels';
   function defaultChoice(harness) {
@@ -167,9 +178,10 @@ export function activateLauncher(api) {
     const summary = dialog.querySelector('.cc-summary');
     summary.innerHTML = seq().length + ' stages · ' + activeRoles().length + ' roles'
       + (splitField.checked && count ? ' · ' + count + ' subfeatures' : '')
-      + '<span>' + html(status || 'Opens a new thread') + '</span>';
-    submit.disabled = pending || readingFiles || !taskField.value.trim() || !seq().length
-      || crewRoles.some(({ id }) => needed(id) && !modelFor(team[id]));
+      + '<span>' + html(libraryProblem || status || 'Opens a new thread') + '</span>';
+    submit.disabled = !libraryReady || pending || readingFiles || !taskField.value.trim() || !seq().length
+      || library.roles.some(({ id }) => needed(id) && !modelFor(team[id]));
+    form.querySelector('[data-do="save-preset"]').disabled = !libraryReady || pending;
   }
 
   function drawTask() {
@@ -246,18 +258,17 @@ export function activateLauncher(api) {
   }
 
   function drawStages() {
-    const custom = customPresets.map((entry, index) => ({ id: 'saved-' + index, label: entry.label }));
-    const presetList = [...crewPresets, ...custom];
+    const presetList = [...crewPresets, ...library.presets];
     const label = presetList.find(({ id }) => id === preset)?.label ?? 'Custom';
     const count = pieces.filter((name) => name.trim()).length;
     const stageRow = ({ id, role, label: stageLabel }) => {
       const enabled = Object.hasOwn(assignments, id);
       const assignee = assignments[id] ?? role;
       const shown = menu?.type === 'stage' && menu.id === id;
-      const options = crewRoles.map((entry) =>
+      const options = library.roles.map((entry) =>
         button('cc-option', 'pick-stage-role', roleTag(entry.id), 'data-id="' + id + '" data-value="' + entry.id + '"')).join('');
       return '<div class="cc-stage-row' + (enabled ? '' : ' cc-off') + '">' + check('stage', id, enabled, stageLabel)
-        + '<span>' + stageLabel + '</span><div class="cc-choice">' + (role === 'user' ? '<span class="cc-role-chip">' + roleTag('user') + '</span>'
+        + '<span>' + html(stageLabel) + '</span><div class="cc-choice">' + (role === 'user' ? '<span class="cc-role-chip">' + roleTag('user') + '</span>'
           : button('cc-role-chip', 'stage-menu', roleTag(assignee) + crewIcon('down', 12),
             'aria-expanded="' + Boolean(shown) + '" data-id="' + id + '"' + (enabled ? '' : ' disabled')))
         + (shown ? flyout(options) : '') + '</div></div>';
@@ -267,10 +278,11 @@ export function activateLauncher(api) {
         'aria-label="Preset" aria-expanded="' + Boolean(menu?.type === 'preset') + '"')
       + (menu?.type === 'preset' ? flyout(presetList.map(({ id, label: title }) =>
         button('cc-option', 'preset', html(title), 'data-value="' + id + '"')).join('')) : '') + '</div></div>'
-      + '<h3>Stages <small>' + seq().length + ' of ' + crewStages.length + '</small></h3><div class="cc-stage-list">'
+      + '<h3>Stages <small>' + seq().length + ' of ' + library.stages.length + editButton('stages') + '</small></h3>'
+      + '<div class="cc-stage-list">'
       + (splitField.checked ? crewGroups.map(({ id, label: groupLabel }) => '<h4>' + groupLabel + '<small>'
         + (id === 'each' ? (count ? '× ' + count : 'to be planned') : 'once') + '</small></h4>'
-        + crewStages.filter((stage) => stage.group === id).map(stageRow).join('')).join('') : crewStages.map(stageRow).join(''))
+        + library.stages.filter((stage) => stage.group === id).map(stageRow).join('')).join('') : library.stages.map(stageRow).join(''))
       + '</div><small class="cc-stage-hint">Stages run in this order. The role chip picks who does the stage.</small>';
   }
 
@@ -284,7 +296,7 @@ export function activateLauncher(api) {
     const option = (type, role, id, label, meta = '', chosen = false) =>
       button('cc-option' + (meta ? ' cc-option-two' : '') + (chosen ? ' cc-selected' : ''), 'pick-team', label + (meta ? '<small>' + meta + '</small>' : ''),
         'data-id="' + role + '" data-type="' + type + '" data-value="' + html(id) + '"');
-    const teamRows = crewRoles.map(({ id, label }) => {
+    const teamRows = library.roles.map(({ id, label, icon }) => {
       const chosen = needed(id);
       const active = chosen && openRole === id;
       const choice = team[id];
@@ -301,7 +313,7 @@ export function activateLauncher(api) {
         + html(crewLevel(level)), '', level === choice?.thinking)).join('');
       return '<article class="cc-role' + (chosen ? '' : ' cc-off') + (active ? ' cc-role-open' : '') + '">'
         + '<div class="cc-role-top">' + check('role', id, chosen, label, !chosen)
-        + button('cc-role-summary', 'role-open', '<span class="cc-role-title"><span class="cc-role-glyph">' + crewIcon(id) + '</span><b>' + label + '</b>'
+        + button('cc-role-summary', 'role-open', '<span class="cc-role-title"><span class="cc-role-glyph">' + crewIcon(icon) + '</span><b>' + html(label) + '</b>'
           + (!chosen ? '<small>Not needed · no stages</small>'
             : !active && model ? '<small class="cc-reasoning">' + levelContent(model, choice.thinking) + '</small>' : '')
           + crewIcon(active ? 'up' : 'down') + '</span>'
@@ -315,8 +327,9 @@ export function activateLauncher(api) {
           + (values.length ? '<small>' + html(model.label) + ' has ' + values.length + ' levels'
             + (provider.defaultThinking ? ' · default is ' + html(crewLevel(provider.defaultThinking)) : '') + '</small>' : '') + '</div>' : '') + '</article>';
     });
-    teamColumn.innerHTML = '<h3>Team <small>' + activeRoles().length + ' of ' + crewRoles.length + ' roles '
-      + button('cc-text-button', 'last-run', 'Same as last run', getStored(lastRunKey, null) ? '' : 'disabled') + '</small></h3>'
+    teamColumn.innerHTML = '<h3>Team <small>' + activeRoles().length + ' of ' + library.roles.length + ' roles '
+      + button('cc-text-button', 'last-run', 'Same as last run', getStored(lastRunKey, null) ? '' : 'disabled')
+      + editButton('roles') + '</small></h3>'
       + '<div class="cc-role-list">' + teamRows.join('') + '</div>';
   }
 
@@ -328,10 +341,10 @@ export function activateLauncher(api) {
   }
 
   function applyPreset(id) {
-    const saved = id.startsWith('saved-') ? customPresets[Number(id.slice(6))] : null;
+    const saved = library.presets.find((entry) => entry.id === id);
     const base = crewPresets.find((entry) => entry.id === id) ?? crewPresets[1];
     assignments = saved?.assignments ? { ...saved.assignments }
-      : Object.fromEntries(crewStages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
+      : Object.fromEntries(library.stages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
     splitField.checked = saved?.split ?? base.split;
     team = saved?.team ? { ...saved.team } : (team ?? {});
     preset = id;
@@ -355,9 +368,10 @@ export function activateLauncher(api) {
   function fillDefaults() {
     const codex = defaultChoice('codex');
     const alternate = defaultChoice('claude-code');
-    for (const { id } of crewRoles) {
+    const fallback = providerIds.map(defaultChoice).find(Boolean);
+    for (const { id } of library.roles) {
       if (!team[id] || !modelFor(team[id])) {
-        const choice = (id === 'developer' || id === 'tester' ? codex ?? alternate : alternate ?? codex);
+        const choice = (id === 'developer' || id === 'tester' ? codex ?? alternate : alternate ?? codex) ?? fallback;
         if (choice) team[id] = { ...choice };
       }
     }
@@ -376,7 +390,7 @@ export function activateLauncher(api) {
         await loadModels(id);
         if (catalogRequest !== token || !dialog.open) return;
         if (defaultChoice(id)) {
-          team = Object.fromEntries(crewRoles.map((role) => [role.id, { ...defaultChoice(id) }]));
+          team = Object.fromEntries(library.roles.map((role) => [role.id, { ...defaultChoice(id) }]));
           break;
         }
       }
@@ -385,6 +399,77 @@ export function activateLauncher(api) {
     status = !ids.length ? 'Provider catalog is unavailable.'
       : ids.some(availableProvider) ? '' : 'No providers with available models.';
     redraw();
+  }
+
+  async function loadLibrary() {
+    const request = libraryRequest = {};
+    const priorLibrary = library;
+    libraryReady = false;
+    libraryProblem = 'Loading Crew library…';
+    redraw();
+    try {
+      const localPresets = getStored(presetKey, []);
+      const migrate = Array.isArray(localPresets) && localPresets.length;
+      const next = migrate ? await api.backend.invoke('migrateCrewPresets', { presets: localPresets })
+        : await api.backend.invoke('crewLibrary', {});
+      if (migrate && JSON.stringify(getStored(presetKey, [])) === JSON.stringify(localPresets)) setStored(presetKey, []);
+      if (libraryRequest !== request || !dialog.open) return;
+      library = next;
+      reconcileDraft(priorLibrary);
+      fillDefaults();
+      libraryReady = true;
+      libraryProblem = '';
+    } catch (error) {
+      if (libraryRequest !== request || !dialog.open) return;
+      libraryProblem = 'Could not load the Crew library. Reopen the launcher to retry.';
+    }
+    redraw();
+  }
+
+  function reconcileDraft(priorLibrary) {
+    if (crewPresets.some(({ id }) => id === preset)) {
+      // Keep explicitly chosen stages and apply updated defaults to stages inherited from a built-in preset.
+      for (const stage of library.stages) {
+        const previousDefault = priorLibrary.stages.find(({ id }) => id === stage.id)?.role;
+        if (assignments[stage.id] && assignments[stage.id] === previousDefault) assignments[stage.id] = stage.role;
+      }
+    }
+    assignments = crewConfiguration({ assignments }, library).assignments;
+    const roles = new Set(library.roles.map(({ id }) => id));
+    team = Object.fromEntries(Object.entries(team).filter(([id]) => roles.has(id)));
+    previous = Object.fromEntries(Object.entries(previous).filter(([id]) => roles.has(id)));
+    if (!openRole || !needed(openRole)) openRole = preferredOpenRole();
+  }
+
+  function editLibrary(mode) {
+    if (!libraryReady) return;
+    menu = null;
+    form.hidden = true;
+    editorRoot.hidden = false;
+    dialog.setAttribute('aria-labelledby', 'crew-edit-title');
+    const close = () => {
+      editor = null;
+      editorRoot.replaceChildren();
+      editorRoot.hidden = true;
+      form.hidden = false;
+      dialog.setAttribute('aria-labelledby', 'crew-launch-title');
+      redraw();
+      form.querySelector('[data-do="edit-' + mode + '"]')?.focus();
+    };
+    editor = openCrewEditor(editorRoot, {
+      mode, library, draft: { assignments, team },
+      async onSave(next, draft) {
+        const saved = await api.backend.invoke('saveCrewLibrary', next);
+        const priorLibrary = library;
+        library = saved;
+        assignments = draft.assignments;
+        team = draft.team;
+        reconcileDraft(priorLibrary);
+        fillDefaults();
+        close();
+      },
+      onClose: close,
+    });
   }
 
   function launchDialog(copyDraft) {
@@ -422,6 +507,7 @@ export function activateLauncher(api) {
     taskField.focus();
     redraw();
     if (composer) void importDraftImages(composer);
+    void loadLibrary();
     void loadCatalog(project);
   }
 
@@ -477,7 +563,7 @@ export function activateLauncher(api) {
       preset = 'custom';
       drawTask();
     } else if (element.dataset.do === 'stage') {
-      const stage = crewStages.find((entry) => entry.id === id);
+      const stage = library.stages.find((entry) => entry.id === id);
       if (element.checked) assignments[id] = stage.role;
       else delete assignments[id];
       preset = 'custom';
@@ -546,6 +632,7 @@ export function activateLauncher(api) {
     const { do: action, id, value, type, index } = control.dataset;
     if (action === 'close') { dialog.close(); return; }
     if (action === 'tab') { chooseTab(control.dataset.tab); menu = null; redraw(); return; }
+    if (action === 'edit-roles' || action === 'edit-stages') { editLibrary(action.slice(5)); return; }
     if (action === 'attach') { fileInput.click(); return; }
     if (action === 'preset-menu') { setMenu('preset'); return; }
     if (action === 'stage-menu') { setMenu('stage', id); return; }
@@ -592,9 +679,10 @@ export function activateLauncher(api) {
     if (action === 'last-run') {
       const saved = getStored(lastRunKey, null);
       if (saved) {
-        assignments = { ...saved.assignments };
-        team = { ...saved.team };
-        splitField.checked = saved.split;
+        const config = crewConfiguration(saved, library);
+        assignments = config.assignments;
+        team = config.team;
+        splitField.checked = config.split;
         preset = 'custom';
         openRole = preferredOpenRole();
         drawTask();
@@ -621,23 +709,41 @@ export function activateLauncher(api) {
     promptDialog.className = 'crew-dialog crew-surface cc-preset-dialog';
     promptDialog.setAttribute('aria-label', 'Save as preset');
     promptDialog.innerHTML = '<form method="dialog"><label class="cc-field">Preset name<input class="cc-input" name="preset" maxlength="80" required></label>'
-      + '<div><button type="button" class="cc-button cc-secondary">Cancel</button><button class="cc-button cc-primary">Save preset</button></div></form>';
+      + '<small role="status"></small><div><button type="button" class="cc-button cc-secondary">Cancel</button>'
+      + '<button type="submit" class="cc-button cc-primary">Save preset</button></div></form>';
     document.body.append(promptDialog);
-    promptDialog.querySelector('[type="button"]').onclick = () => promptDialog.close();
-    promptDialog.addEventListener('submit', (event) => {
+    const cancel = promptDialog.querySelector('[type="button"]');
+    const save = promptDialog.querySelector('[type="submit"]');
+    cancel.onclick = () => promptDialog.close();
+    promptDialog.addEventListener('cancel', (event) => { if (save.disabled) event.preventDefault(); });
+    promptDialog.addEventListener('submit', async (event) => {
+      event.preventDefault();
       const label = promptDialog.querySelector('input').value.trim();
-      if (!label || !seq().length) { event.preventDefault(); return; }
-      customPresets = [...customPresets, { label, ...configuration() }];
-      setStored(presetKey, customPresets);
-      preset = 'saved-' + (customPresets.length - 1);
-      redraw();
+      if (!label || !seq().length) return;
+      if (save.disabled) return;
+      save.disabled = true;
+      cancel.disabled = true;
+      const entry = { id: 'saved-' + crypto.randomUUID(), label, ...configuration() };
+      try {
+        library = await api.backend.invoke('saveCrewLibrary', { ...library, presets: [...library.presets, entry] });
+        preset = entry.id;
+        promptDialog.close();
+        redraw();
+      } catch (error) {
+        promptDialog.querySelector('[role="status"]').textContent = error.message;
+        save.disabled = false;
+        cancel.disabled = false;
+      }
     });
     promptDialog.addEventListener('close', () => promptDialog.remove(), { once: true });
     promptDialog.showModal();
   }
 
   dialog.addEventListener('cancel', (event) => {
-    if (pending || menu) {
+    if (editor) {
+      event.preventDefault();
+      editor.escape();
+    } else if (pending || menu) {
       event.preventDefault();
       menu = null;
       redraw();
@@ -667,8 +773,9 @@ export function activateLauncher(api) {
     }
     const config = configuration();
     const plan = { ...config, description: taskField.value, subfeatures: pieces };
-    try { checkedCrewPlan(plan); } catch (error) { status = error.message; updateSummary(); return; }
-    const key = JSON.stringify([workspace, plan, attachments.map(({ id }) => id)]);
+    const libraryRevision = library.revision;
+    try { checkedCrewPlan(plan, library); } catch (error) { status = error.message; updateSummary(); return; }
+    const key = JSON.stringify([workspace, libraryRevision, plan, attachments.map(({ id }) => id)]);
     if (attempt?.key !== key) attempt = { key, requestId: crypto.randomUUID() };
     pending = true;
     body.inert = true;
@@ -679,7 +786,7 @@ export function activateLauncher(api) {
         const files = await uploadAttachments(attempt.requestId);
         status = 'Naming and opening crew thread…';
         updateSummary();
-        const result = await api.backend.invoke('launch', { workspace, plan, attachments: files, requestId: attempt.requestId });
+        const result = await api.backend.invoke('launch', { workspace, plan, libraryRevision, attachments: files, requestId: attempt.requestId });
         attempt.thread = result.thread;
         attempt.name = result.name;
       }
@@ -700,6 +807,7 @@ export function activateLauncher(api) {
   });
   return () => {
     catalogRequest = null;
+    libraryRequest = null;
     observer.disconnect();
     stopWatching?.();
     document.removeEventListener('keydown', shortcut);

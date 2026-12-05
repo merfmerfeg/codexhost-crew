@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { checkedCrewPlan, crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewFallbackName, crewSlug, crewSnapshot } from './crew-model.mjs';
+import { checkedCrewPlan, crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewFallbackName, crewSlug, crewSnapshot, crewTitlePrefix } from './crew-model.mjs';
+import { checkedCrewLibrary, crewConfiguration, defaultCrewLibrary } from './crew-library.mjs';
 import { checkedChoices, crewLaunchDirectory, featureFiles, readProgress, readJson, roles, selectedChoices, stages, threadId, writeJson } from './state.mjs';
 
 const run = promisify(execFile);
 const titleTimeout = 7_000;
 const coordinatorSources = [
-  'crew-model.mjs', 'state.mjs', 'tools/feature.mjs',
+  'crew-model.mjs', 'crew-titles.mjs', 'state.mjs', 'tools/feature.mjs',
   'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md',
 ];
 
@@ -72,6 +73,40 @@ export function activate(ctx, execute = run) {
   const uploads = new Map();
   let coordinator;
   let saveQueue = Promise.resolve();
+  let libraryQueue = Promise.resolve();
+  const libraryPath = path.join(ctx.dataDir, 'crew-library.json');
+  const crewLibrary = async () => await readJson(libraryPath) ?? defaultCrewLibrary();
+
+  function changeLibrary(update) {
+    const result = libraryQueue.then(async () => {
+      const current = await crewLibrary();
+      const proposed = update(current);
+      if (proposed === current) return current;
+      const library = { revision: current.revision + 1, ...checkedCrewLibrary(proposed) };
+      await writeJson(libraryPath, library);
+      return library;
+    });
+    libraryQueue = result.catch(() => {});
+    return result;
+  }
+
+  ctx.handle('crewLibrary', crewLibrary);
+  ctx.handle('saveCrewLibrary', (input) => changeLibrary((current) => {
+    if (input?.revision !== current.revision) throw new Error('The Crew library changed in another window. Reopen the launcher to load it.');
+    return input;
+  }));
+  ctx.handle('migrateCrewPresets', ({ presets }) => changeLibrary((current) => {
+    const migrated = [...current.presets];
+    for (const entry of Array.isArray(presets) ? presets : []) {
+      const label = typeof entry?.label === 'string' ? entry.label.trim().slice(0, 80) : '';
+      if (!label) continue;
+      const id = 'saved-' + createHash('sha256').update(JSON.stringify(entry)).digest('hex').slice(0, 32);
+      if (!migrated.some((preset) => preset.id === id)) {
+        migrated.push({ id, label, ...crewConfiguration(entry, current) });
+      }
+    }
+    return migrated.length === current.presets.length ? current : { ...current, presets: migrated };
+  }));
 
   function coordinatorFiles() {
     coordinator ??= (async () => {
@@ -264,7 +299,7 @@ export function activate(ctx, execute = run) {
     });
   }
 
-  async function launchCrew({ directory, requestId, workspace, plan, attachments, digest, useAutomaticName }) {
+  async function launchCrew({ directory, requestId, workspace, plan, draft, libraryRevision, attachments, digest, useAutomaticName }) {
     const recordPath = path.join(directory, 'launch.json');
     const prior = await readJson(recordPath);
     if (prior?.digest !== undefined && prior.digest !== digest) throw new Error('Start a new launch after editing the plan.');
@@ -272,6 +307,11 @@ export function activate(ctx, execute = run) {
     const { skill, command } = await coordinatorFiles();
     let record = prior;
     if (!record) {
+      if (libraryRevision !== undefined) {
+        const library = await crewLibrary();
+        if (library.revision !== libraryRevision) throw new Error('The Crew library changed. Reopen the launcher to load it.');
+        plan = checkedCrewPlan(draft, library);
+      }
       const usedRoles = new Set(plan.stages.map(({ role }) => role));
       usedRoles.delete('user');
       const modelInfo = Object.fromEntries(await Promise.all([...usedRoles].map(async (role) => {
@@ -295,7 +335,7 @@ export function activate(ctx, execute = run) {
       record = { digest, workspace, plan: { ...plan, name, slug: crewSlug(name), modelInfo }, attachments: files };
       await writeJson(recordPath, record);
     }
-    const title = 'Crew · ' + record.plan.name;
+    const title = crewTitlePrefix + record.plan.name;
     const message = [
       'Crew launch from CodexHost. Read the coordinator instructions in ' + JSON.stringify(skill) + ' and follow their linked guides.',
       'Claim the saved plan with the command below. Reuse the same helper path and --data-dir argument for later commands.',
@@ -306,7 +346,7 @@ export function activate(ctx, execute = run) {
       'Present the selected plan and wait for my confirmation in this thread before starting work. Reply in the language of my task.',
       ...(record.attachments.length ? ['List the attachments in the plan. To view images, use the local paths returned in attachments.'] : []),
       '',
-      plan.description,
+      record.plan.description,
     ].join('\n');
     const requestFolder = await mkdtemp(path.join(os.tmpdir(), 'crew-launch-'));
     const file = path.join(requestFolder, 'task.md');
@@ -328,12 +368,17 @@ export function activate(ctx, execute = run) {
   ctx.handle('launch', async (params) => {
     const directory = crewLaunchDirectory(ctx.dataDir, params?.requestId);
     const requestId = params.requestId.toLowerCase();
-    const plan = checkedCrewPlan(params.plan);
-    const useAutomaticName = typeof params.plan.name !== 'string' || !params.plan.name.trim();
+    const { plan: draft, libraryRevision } = params;
+    if (!draft || (libraryRevision !== undefined && (!Number.isSafeInteger(libraryRevision) || libraryRevision < 0))) {
+      throw new Error('Provide a valid Crew plan.');
+    }
+    const plan = libraryRevision === undefined ? checkedCrewPlan(draft) : null;
+    const useAutomaticName = typeof draft.name !== 'string' || !draft.name.trim();
     const workspace = await project(params.workspace);
     const upload = uploads.get(requestId);
     const attachments = readAttachments(params.attachments ?? [], upload);
-    const hash = createHash('sha256').update(JSON.stringify([workspace, plan]));
+    const launchInput = libraryRevision === undefined ? [workspace, plan] : [workspace, libraryRevision, draft];
+    const hash = createHash('sha256').update(JSON.stringify(launchInput));
     for (const { name, bytes } of attachments) hash.update(JSON.stringify([name, bytes.length])).update(bytes);
     const digest = hash.digest('hex');
     const pending = launching.get(requestId);
@@ -341,7 +386,7 @@ export function activate(ctx, execute = run) {
       if (pending.digest !== digest) throw new Error('Start a new launch after editing the plan.');
       return pending.result;
     }
-    const result = launchCrew({ directory, requestId, workspace, plan, attachments, digest, useAutomaticName });
+    const result = launchCrew({ directory, requestId, workspace, plan, draft, libraryRevision, attachments, digest, useAutomaticName });
     launching.set(requestId, { digest, result });
     try {
       return await result;
@@ -358,7 +403,9 @@ export function activate(ctx, execute = run) {
     if (feature.crew) {
       if (!crew) return null;
       const status = feature.journal ? await readJson(path.join(path.dirname(feature.journal), 'status.json')) : null;
-      return { runId: feature.runId, title: feature.title, crew: feature.crew,
+      const savedTitle = await readJson(files.title).catch(() => null);
+      const title = savedTitle?.runId === feature.runId && savedTitle.title ? savedTitle.title : feature.title;
+      return { runId: feature.runId, title, crew: feature.crew,
         progress: status?.version === 2 ? status : crewSnapshot(feature.crew,
           { kind: 'waiting', step: 'confirm', completed: [], waiting: 'Confirm the plan in chat.' }, null, feature.createdAt) };
     }

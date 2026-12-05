@@ -1,6 +1,35 @@
 # Stages and roles
 
-Give each assigned role the project rules, relevant inputs, exact stage and subfeature, output path, and verification expected. A role returns a concise verdict and a report path to the coordinator. The coordinator handles user questions and all handoffs.
+Start each delegation request with the assigned role's saved `crew.roles[].prompt` verbatim, then the selected stage's saved `crew.stages[].prompt` verbatim. Match the role by the stage's assigned role ID. Skip empty prompts. Follow these prompts with the confirmed task, plan, prior results, and relevant inputs. Include the exact stage and subfeature, applicable project rules, output path, and verification expected. Use the same order for follow-up requests to a role. A role returns a concise verdict and a report path to the coordinator. The coordinator handles user questions and handoffs.
+
+When the plan includes the stage with ID `acceptance`, run it once at the end. Use its saved prompt to prepare the acceptance checklist and ask the user for their decision in chat.
+
+## Run records
+
+Follow the project's rules for report location, file names, and what goes into Git. Use the defaults below for anything the project leaves open. After the user confirms, create one folder at `features/YYYY-MM-DD-<slug>/` in the coordinator's project. Use the start date and the slug from the saved plan. Keep the folder in the original checkout when using disposable worktrees for implementation. If another run already uses the path, add a numeric suffix. For a project that stores reports outside the original Crew workspace, keep the panel's `status.md` inside the workspace and link it to the report folder.
+
+Keep the shared plan and one-time reports in the run folder. In a split run, write each repeated stage's reports under its subfeature's numbered folder, such as `01-keyboard-navigation/05-review.md`. Create reports as the work happens and leave out reports for skipped stages. Use the built-in stage IDs below to choose file names even when stage labels or order change.
+
+| File | When to write it and what to include |
+| --- | --- |
+| `status.md` | The coordinator records the task, agreed roles and models, start confirmation, current stage, and a log of transitions and decisions. |
+| `01-research.md` | Stage `research` records current behavior, evidence, dependencies, and risks. |
+| `02-decisions.md` | Record material questions, answers, and rationale as decisions are made. |
+| `03-spec.md` | Keep the shared scope, proposed behavior, acceptance criteria, and verification plan. The coordinator keeps it current with contributions from the assigned roles. |
+| `04-dev-notes.md` | Stage `development` records changes, branch and revisions, and how to run and verify the work. |
+| `05-review.md` | Stage `review` records blocking and non-blocking findings, checks, and a verdict for each round. |
+| `06-test-report.md` | Stage `testing` records the tested revision, results by criterion, evidence, and any check that could not run. Keep results by round. |
+| `07-acceptance.md` | At stage `acceptance`, the coordinator records the evidence by criterion and the user's decision. |
+| `08-docs.md` | If the run updates project documentation, record the pages and what changed. |
+| `09-release.md` | If merge or release work is separately authorized, record what was merged, built, published, and verified. |
+| `10-cleanup.md` | Stage `cleanup` records what was removed, what was preserved, and any verification or pending work. |
+| `evidence/` | Use for small supporting logs, screenshots, and verification results. Keep secrets, personal data, and large artifacts out of the run folder. |
+
+Give each assigned executor the report path it owns and the paths of relevant prior reports. Use a short, distinct `stage-<name>.md` for a custom stage without a project-defined report path. Append a new section for each round so the history survives rework. Keep durable project documentation in the project's usual documentation location.
+
+## Plans without saved prompts
+
+Use these defaults for older plans. Research and Architecture use group `before`. Development, Code review and Testing use group `each`. Cleanup and Acceptance use group `after`.
 
 | Stage | Work and output |
 | --- | --- |
@@ -12,4 +41,4 @@ Give each assigned role the project rules, relevant inputs, exact stage and subf
 | Cleanup | The assigned role preserves necessary artifacts and removes only run-specific temporary resources whose removal is authorized and safe. Verify merged changes before removing branches or working trees. |
 | Acceptance | The coordinator presents the evidence, remaining limits and actual delivery state. The user decides whether to accept the work. |
 
-Use project-defined paths for reports. When the project does not prescribe report layout, keep common reports in the run folder and use numbered subdirectories for per-subfeature reports. Do not treat a review or acceptance verdict as authorization for merge, release, or unrelated changes.
+Separate consent is required for merge and release even after review or acceptance.

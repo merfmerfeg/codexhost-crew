@@ -1,18 +1,25 @@
 # Install, test, and publish Crew
 
-## Import
+## Install from Marketplace
 
-In the Web **Plugins** workspace or Desktop **Settings → Plugins**, choose **Import plugin → Local .zip** and select `crew.zip`. Accept the update prompt if Crew is already installed. For development, extract the ZIP and select the folder containing `manifest.json` through **Local folder**.
+In standalone CodexHost or CodexHost Web, open **Plugins → Marketplace**, search for **Crew**, and select **Install**. For a newer version, open Crew in **Plugins** and select **Update** when it appears.
 
-Crew launches from a local project in standalone CodexHost or CodexHost Web. It requires an available Codex harness. The ZIP bundles the coordinator instructions and helper. If the provider list is empty, run `codexhost harness list` to check local CLI connectivity. When testing more than one Host on a machine, use separate data directories and a different `CODEXHOST_EXTERNAL_CLIENT_PORT` for each instance.
+Crew launches from a local project with an available Codex harness. If the provider list is empty, run `codexhost harness list` to check local CLI connectivity.
+
+## Import a local build
+
+In the Web **Plugins** workspace or Desktop **Settings → Plugins**, choose **Import plugin → Local .zip** and select `crew.zip`. Use [GitHub Releases](https://github.com/merfmerfeg/codexhost-crew/releases) for published ZIPs. Accept the update prompt if Crew is already installed. To import an extracted build, choose **Local folder** and select the folder containing `manifest.json`.
+
+The ZIP bundles the coordinator instructions and helper. When testing more than one Host on a machine, use separate data directories and a different `CODEXHOST_EXTERNAL_CLIENT_PORT` for each instance.
 
 ## Verify
 
-Run `npm test`, `node --check desktop.js`, and `node --check backend.mjs` from the repository root. On Windows, `pwsh -File ./tools/install.ps1 -BuildOnly` builds `dist/crew.zip`. The installer can also import the ZIP through the local `codexhost console`.
+With Node.js 24, run `npm test`, `node --check desktop.js`, and `node --check backend.mjs` from the repository root. On Windows, `pwsh -File ./tools/install.ps1 -BuildOnly` builds `dist/crew.zip`. The installer can also import the ZIP through the local `codexhost console`. ZIP import and model discovery were verified in CodexHost Web 0.34.0 on Windows.
 
 - Open **Crew** beside the composer and check that draft text and images appear. Select **Bug fix** and verify four stages and three roles. Open a stage picker and verify that each role icon and label fit on a single line.
 - Select **Large feature** and add subfeatures. Check the three stage groups and the **Task**, **Stages**, and **Team** tabs on a narrow viewport.
-- In a test project, launch a task with multiple goals and check that the title summarizes the work. Check that the coordinator asks for confirmation and that the panel shows progress, rework, and completion. On a narrow viewport, expand the Crew strip and confirm the composer is accessible.
+- Use **Edit roles** and **Edit stages** in both layouts. Create a role and stage, assign the role to the stage, and enable the stage in the launcher. Verify the draft survives the editors and that the stage stays unchecked in built-in presets. Save a preset using the custom role, then delete the role with a replacement and verify the preset and draft both use it.
+- In a test project, launch a task with multiple goals and confirm a narrower scope. Check that the coordinator's chat title reflects the confirmed work when Development starts and that new child chats show their assigned role and model. Verify progress, rework, and completion in the panel. On a narrow viewport, expand the Crew strip and confirm the composer is accessible.
 
 See the [coordinator guide](../skill/crew/host-panel.md) for `claim`, `bind`, `split`, and `progress`.
 
@@ -20,6 +27,8 @@ See the [coordinator guide](../skill/crew/host-panel.md) for `claim`, `bind`, `s
 
 1. Bump the version in `manifest.json` whenever the release ZIP changes. Build from the commit you plan to tag.
 2. Create a public GitHub Release whose tag matches the manifest version. Use the [release notes](release-notes.md). Upload `crew.zip` and the icon and screenshots from `assets/` as separate assets. The image names and bytes should match those inside the ZIP.
-3. Submit the repository for [manual review](https://github.com/BytePioneer-AI/codexhost-extensions-registry/issues/new?template=manual-review.yml) to list it in Plugin Center. The backend invokes `codexhost harness list`, `codexhost harness inspect`, and `codexhost delegate start` with argument arrays. It uses a separate `codex exec` call to generate titles. Attachments are stored in the local Crew data directory.
+3. Verify that the released version appears in the [CodexHost catalog](https://github.com/BytePioneer-AI/codexhost-extensions-registry/blob/main/catalog.v2.json). The registry checks GitHub Releases for updates to the existing Crew listing.
+
+The backend invokes `codexhost harness list`, `codexhost harness inspect`, and `codexhost delegate start` with argument arrays. It uses a separate `codex exec` call for the provisional title. The coordinator helper uses the authenticated local Host client channel to refine its own chat title. Attachments are stored in the local Crew data directory.
 
 [CodexHost authoring guide](https://raw.githubusercontent.com/BytePioneer-AI/codex-host/main/.agents/skills/codexhost-add-desktop-extension/SKILL.md) · [Registry requirements](https://github.com/BytePioneer-AI/codexhost-extensions-registry#english-guide)

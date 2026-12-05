@@ -1,6 +1,7 @@
 export const crewAttachmentLimit = 12;
 export const crewAttachmentBytes = 32 * 1024 * 1024;
 export const crewAttachmentChunk = 512 * 1024;
+export const crewTitlePrefix = 'Crew · ';
 
 export const crewRoles = [
   { id: 'researcher', label: 'Researcher' },
@@ -78,39 +79,60 @@ export function crewSubfeatures(names) {
   return clean;
 }
 
-export function checkedCrewPlan(input) {
+export function crewModelChoice(choice) {
+  if (!choice || typeof choice.harness !== 'string' || !/^[a-z\d][a-z\d-]{0,63}$/i.test(choice.harness)
+    || typeof choice.model !== 'string' || !choice.model.trim() || choice.model.length > 200 || /[\r\n\0]/.test(choice.model)
+    || typeof choice.thinking !== 'string' || choice.thinking.length > 64 || /[\r\n\0]/.test(choice.thinking)) return null;
+  return { harness: choice.harness, model: choice.model, thinking: choice.thinking };
+}
+
+export function crewRoleTaskNames(plan) {
+  const roles = plan.roles ?? crewRoles;
+  return Object.fromEntries(roles.flatMap(({ id, label }) => {
+    const model = plan.team[id]?.model;
+    if (!model) return [];
+    const prefix = label + ' · ';
+    const room = 120 - prefix.length;
+    const name = model.length > room ? model.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…' : model;
+    return [[id, prefix + name]];
+  }));
+}
+
+export function checkedCrewPlan(input, library) {
+  const roles = library?.roles ?? crewRoles;
+  const definitions = library?.stages ?? crewStages;
   const description = text(input?.description, 8001);
   if (!description || description.length > 8000) throw new Error('Describe the task in up to 8,000 characters.');
-  if (!Array.isArray(input.enabledRoles) || input.enabledRoles.some((id) => !crewRoles.some((role) => role.id === id))) {
+  if (!Array.isArray(input.enabledRoles) || input.enabledRoles.some((id) => !roles.some((role) => role.id === id))) {
     throw new Error('Choose roles from the Crew team.');
   }
   const enabledRoles = [...new Set(input.enabledRoles)];
   const stageIds = Object.keys(input.assignments ?? {});
-  if (!stageIds.length || stageIds.some((id) => !crewStages.some((stage) => stage.id === id))) {
+  if (!stageIds.length || stageIds.some((id) => !definitions.some((stage) => stage.id === id))) {
     throw new Error('Select at least one stage.');
   }
-  const stages = crewStages.filter(({ id }) => stageIds.includes(id)).map((stage) => {
+  const stages = definitions.filter(({ id }) => stageIds.includes(id)).map((stage) => {
     const role = input.assignments[stage.id];
     if (stage.role === 'user' ? role !== 'user' : !enabledRoles.includes(role)) {
       throw new Error('Choose an enabled role for ' + stage.label + '.');
     }
-    return { id: stage.id, role };
+    return library ? { ...stage, role } : { id: stage.id, role };
   });
   const team = {};
   for (const id of enabledRoles) {
     const used = stages.some(({ role }) => role === id);
-    const choice = input.team?.[id];
-    if (!used && !choice) continue;
-    if (!choice || typeof choice.harness !== 'string' || !/^[a-z\d][a-z\d-]{0,63}$/i.test(choice.harness)
-        || typeof choice.model !== 'string' || !choice.model.trim() || choice.model.length > 200 || /[\r\n\0]/.test(choice.model)
-        || typeof choice.thinking !== 'string' || choice.thinking.length > 64 || /[\r\n\0]/.test(choice.thinking)) {
-      throw new Error('Choose a provider and model for ' + crewRoles.find((role) => role.id === id).label + '.');
+    const chosen = input.team?.[id];
+    if (!used && !chosen) continue;
+    const choice = crewModelChoice(chosen);
+    if (!choice) {
+      throw new Error('Choose a provider and model for ' + roles.find((role) => role.id === id).label + '.');
     }
-    team[id] = { harness: choice.harness, model: choice.model, thinking: choice.thinking };
+    team[id] = choice;
   }
   const name = text(input.name, 100) || crewName(description);
   const split = input.split === true;
-  return { name, slug: crewSlug(name), description, split, subfeatures: split ? crewSubfeatures(input.subfeatures) : [], stages, enabledRoles, team };
+  return { name, slug: crewSlug(name), description, split, subfeatures: split ? crewSubfeatures(input.subfeatures) : [], stages, enabledRoles, team,
+    ...(library ? { roles: roles.filter(({ id }) => enabledRoles.includes(id)).map((role) => ({ ...role })) } : {}) };
 }
 
 export function crewSteps(plan) {

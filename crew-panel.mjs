@@ -40,12 +40,13 @@ export function renderCrewPanel(root, view, api, layout) {
   const terminal = done || stopped;
   const current = steps.find(({ key }) => key === progress.step);
   const activeRole = current?.role;
-  const name = (role) => crewRoles.find(({ id }) => id === role)?.label ?? 'You';
+  const roleDefinition = (role) => (plan.roles ?? crewRoles).find(({ id }) => id === role);
+  const roleIcon = (role) => crewIcon(roleDefinition(role)?.icon ?? role);
   const provider = (id) => api.harnesses?.describe(id)?.name ?? (id === 'codex' ? 'Codex' : id);
   const assignment = (role) => {
     const choice = plan.team?.[role];
     const info = plan.modelInfo?.[role];
-    return { name: name(role), model: info?.label ?? choice?.model, level: choice?.thinking, levels: info?.levels ?? [],
+    return { name: roleDefinition(role)?.label ?? 'You', model: info?.label ?? choice?.model, level: choice?.thinking, levels: info?.levels ?? [],
       provider: choice ? provider(choice.harness) : '' };
   };
   const state = terminal ? (stopped ? 'stopped' : 'done') : waiting ? 'waiting' : 'active';
@@ -116,7 +117,7 @@ export function renderCrewPanel(root, view, api, layout) {
         + '</small><small>' + html(elapsed) + '</small></div><p class="cc-current-piece">' + html(current.name) + '</p>' : '')
       + '<h3>' + html(heading) + '</h3><p class="cc-now-state">' + (waiting ? crewIcon('waiting', 14) : '<span class="cc-pulse"></span>') + html(waitText) + '</p></div>'
       + bar
-      + (activeRole && activeRole !== 'user' ? '<div class="cc-current-role"><span class="cc-role-tile">' + crewIcon(activeRole) + '</span>'
+      + (activeRole && activeRole !== 'user' ? '<div class="cc-current-role"><span class="cc-role-tile">' + roleIcon(activeRole) + '</span>'
         + '<div><small>' + html([now.name, now.provider].filter(Boolean).join(' · ')) + '</small><p>' + html(now.model ?? '') + '</p></div>'
         + (now.level ? '<small class="cc-reasoning">' + (now.levels.length ? crewMeter(now.levels, now.level) : '') + html(crewLevel(now.level)) + '</small>' : '') + '</div>' : '') + '</section>';
   }
@@ -129,7 +130,7 @@ export function renderCrewPanel(root, view, api, layout) {
       : roleSteps.length && roleSteps.every((item) => progress.completed.includes(item.key)) ? 'done' : 'queued';
     const details = [detail.provider, detail.model, detail.level ? crewLevel(detail.level) : ''].filter(Boolean).join(' · ');
     const assignedStages = [...new Set(roleSteps.map(({ label }) => label))].join(' · ');
-    return '<div class="cc-team-person' + (activeRole === role ? ' cc-on' : '') + '">' + crewIcon(role) + '<div>'
+    return '<div class="cc-team-person' + (activeRole === role ? ' cc-on' : '') + '">' + roleIcon(role) + '<div>'
       + html(detail.name) + (details ? '<small>' + html(details) + '</small>' : '')
       + (assignedStages ? '<small class="cc-role-assignments" hidden>' + html(assignedStages) + '</small>' : '')
       + '</div><small>' + roleState + '</small></div>';

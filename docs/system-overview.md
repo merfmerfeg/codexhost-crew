@@ -4,9 +4,19 @@
 
 **Bug fix** selects Development, Code review, Testing, and Cleanup. **Feature** adds Research and Acceptance. **Large feature** selects the full workflow and enables subfeatures. Assign each selected stage in **Stages**. **Team** enables the roles assigned to at least one stage. Acceptance belongs to the user.
 
+## Roles and stages
+
+Open **Edit roles** in **Team** to customize a role's name, icon, and prompt or add a role. Open **Edit stages** in **Stages** to choose a default role, run group, and prompt. Drag stages to reorder them. Use **Alt+Up** or **Alt+Down** to move a stage within its group, or change **Runs** to move it between groups. Acceptance belongs to the user and always runs last when selected.
+
+Both editors open in the launch dialog and preserve its draft. New stages start unchecked in the launcher. Choose **Save as preset** to keep a stage selection, role assignments, and model settings. Before deleting a role in use, the editor shows affected stage defaults, saved presets, and the open draft and asks for a replacement.
+
+Crew stores the role and stage library and saved presets in `crew-library.json` under the extension's local data directory. Older browser presets migrate when the launcher opens. The run takes a copy of its roles, prompts, stage order, and assignments at launch. Edits to the library apply to later runs.
+
 ## Launch and storage
 
-The launcher lists providers that have available models in the local Host. After **Launch crew**, the backend sends the description and subfeature names to the installed Codex CLI for a title. It uses a short local title if the CLI is unavailable or the request exceeds seven seconds. The title and slug are part of the saved plan. Retries reuse them. [Codex CLI documentation](https://learn.chatgpt.com/docs/developer-commands#codex-exec)
+The launch form has no chat name field. It lists only providers with available models in the local Host. After **Launch crew**, the backend sends the description and subfeature names to the installed Codex CLI for a title. It uses a short local title if the CLI is unavailable or the request exceeds seven seconds. The title and slug are part of the saved plan. Retries reuse them. [Codex CLI documentation](https://learn.chatgpt.com/docs/developer-commands#codex-exec)
+
+On the first Development step, Crew sends the confirmed scope and subfeature names to CodexHost's chat title generator. It uses the original task description as a fallback if the coordinator has not supplied the confirmed scope. Runs without Development use the first running step. If Host can generate a title and the provisional name is still current, Crew updates the coordinator chat and its panel. The run slug stays fixed. Each new child chat uses its selected role name and model ID, for example `Reviewer · gpt-6.2-sol`. [CodexHost title generation](https://github.com/BytePioneer-AI/codex-host/blob/main/packages/web-server/src/ch-thread-titles.ts)
 
 Before opening the coordinator thread, the backend saves `crew-launches/<id>/launch.json` under the extension's local data directory. The same directory holds the attachments. The maximum is 12 files and 32 MiB in total. The coordinator retrieves the plan and attachment paths with `claim` and asks for confirmation.
 
@@ -15,5 +25,7 @@ The backend keeps a copy of the packaged instructions and helper in the extensio
 ## Progress
 
 Stage IDs stay stable across runs. A stage repeated for a subfeature uses its one-based index, such as `2/review`. Shared stages use their unprefixed IDs. The coordinator keeps a human-readable `status.md` and writes structured progress to `status.json` through the [helper](../tools/feature.mjs). The current progress schema uses `version: 2`.
+
+After confirmation, Crew follows the project's report layout. By default it keeps each run under `features/YYYY-MM-DD-<slug>/` with its journal, shared plan, and reports for the stages that run. For example, Code review writes `05-review.md`, and Testing writes `06-test-report.md`. Split runs keep repeated-stage reports in numbered subfeature folders. See the [default report layout](../skill/crew/stages.md#run-records).
 
 The panel lists the current stage, remaining work, team, and recent history. On wide layouts, the side panel can resize from 320 to 480 pixels. When there is too little room beside the chat, Crew switches to a strip that can expand above the composer. See the [coordinator instructions](../skill/crew/SKILL.md) and [installation guide](operation.md).

@@ -46,6 +46,7 @@ export function featureFiles(dataDir, id) {
   return {
     feature: path.join(directory, 'feature.json'),
     selection: path.join(directory, 'selection.json'),
+    title: path.join(directory, 'crew-title.json'),
   };
 }
 

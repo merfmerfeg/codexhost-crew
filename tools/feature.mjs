@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
-import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, writeJson } from '../state.mjs';
+import { crewRoleTaskNames, crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
+import { refineCrewTitle, startsCrewDevelopment } from '../crew-titles.mjs';
+import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, threadId, writeJson } from '../state.mjs';
+
+function claimedCrew(feature) {
+  return { prepared: true, started: Boolean(feature.journal), ...feature, roleTaskNames: crewRoleTaskNames(feature.crew) };
+}
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
@@ -38,7 +43,7 @@ async function main() {
       crew: record.plan, createdAt: new Date().toISOString(), attachments: record.attachments,
     };
     if (!before) await writeJson(files.feature, feature);
-    return { prepared: true, started: Boolean(feature.journal), ...feature };
+    return claimedCrew(feature);
   }
 
   if (command === 'prepare') {
@@ -55,7 +60,7 @@ async function main() {
 
   if (!before && command === 'read') return { prepared: false, choices: null };
   if (!before) throw new Error('Claim the Crew run before recording progress.');
-  if (command === 'read' && before.crew) return { prepared: true, started: Boolean(before.journal), ...before };
+  if (command === 'read' && before.crew) return claimedCrew(before);
   if (command === 'progress' || command === 'split') {
     if (!before.journal) throw new Error('Bind status.md before recording progress.');
     if (Boolean(values['data-json']) === Boolean(values['data-file'])) throw new Error('Specify either --data-json or --data-file.');
@@ -73,6 +78,14 @@ async function main() {
     if (previous && previous.version !== (before.crew ? 2 : 1)) throw new Error('Unsupported status.json version.');
     const snapshot = before.crew ? crewSnapshot(before.crew, input, previous) : progressSnapshot(input, previous);
     await writeJson(file, snapshot);
+    if (before.crew && startsCrewDevelopment(before.crew, snapshot, previous)) {
+      const reserved = await writeFile(files.title, JSON.stringify({ runId: before.runId }), { flag: 'wx', mode: 0o600 })
+        .then(() => true, () => false);
+      if (reserved) {
+        const title = await refineCrewTitle(dataDir, threadId(thread), before, input.confirmedScope);
+        if (title) await writeJson(files.title, { runId: before.runId, title }).catch(() => {});
+      }
+    }
     return { updated: true, kind: snapshot.kind, current: before.crew ? snapshot.step : snapshot.current, completed: snapshot.completed };
   }
   const selection = selectedChoices(before, await readJson(files.selection));
