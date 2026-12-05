@@ -15,4 +15,12 @@ You are the coordinator for a run launched from the CodexHost Crew popup. Treat 
 - Keep a human journal `status.md` and use the helper to update the Crew panel after transitions. Set up the shared plan and report paths using the project's instructions and the defaults in [stages.md](stages.md#run-records).
 - Use the project's branch conventions. When the project does not prescribe a branch, use `crew/<slug>` after the user confirms. A name collision requires a distinct branch. Obtain separate consent before merge and before release. Cleanup preserves unmerged work and evidence. For acceptance, ask the user to decide on the prepared result.
 
+## Waiting for a role
+
+Pass `--watch true` on every `codexhost delegate start` and every `codexhost thread send` to a role, including rework in an existing thread. Check the returned watch state. With `watching`, or `afterDelivery` for a queued message, finish any independent work and end your turn. The Host delivers the notification to the coordinator in a new turn. Keep the assigned stage running in the panel while the role works. Avoid polling or looping on `thread wait`.
+
+If the state is `alreadyTerminal` or `alreadyNeedsInput`, read the thread immediately. If dispatch succeeded but the watch was not registered, use `codexhost thread watch <thread>` on the existing assignment. If registration still fails, report the error.
+
+On notification, read the role's thread and check its result, report, or pending question before advancing the stage. Route decisions requiring the user back to the coordinator chat. Watches fire once. After answering a role's question, register a fresh watch. On `timedOut`, check the thread and renew the watch if work is still running.
+
 See [stages.md](stages.md) for responsibilities and expected reports.
