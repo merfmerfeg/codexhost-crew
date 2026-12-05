@@ -12,6 +12,8 @@ Both editors open in the launch dialog and preserve its draft. New stages start 
 
 Crew stores the role and stage library and saved presets in `crew-library.json` under the extension's local data directory. Older browser presets migrate when the launcher opens. The run takes a copy of its roles, prompts, stage order, and assignments at launch. Edits to the library apply to later runs.
 
+In 1.1.4, saved built-in prompts that still match the previous defaults take the new wording. Edited and deliberately empty prompts keep their saved text. The coordinator gives each executor its role instructions first, then the assignment for the selected stage. The coordinator uses the Acceptance prompt to present the result for the user's decision.
+
 ## Launch and storage
 
 The launch form has no chat name field. It lists only providers with available models in the local Host. After **Launch crew**, the backend sends the description and subfeature names to the installed Codex CLI for a title. It uses a short local title if the CLI is unavailable or the request exceeds seven seconds. The title and slug are part of the saved plan. Retries reuse them. [Codex CLI documentation](https://learn.chatgpt.com/docs/developer-commands#codex-exec)

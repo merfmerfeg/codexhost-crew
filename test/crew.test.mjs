@@ -75,6 +75,43 @@ test('Crew names children from saved role labels and model IDs within the Host l
   assert.equal(startsCrewDevelopment(reviewOnly, { kind: 'running', step: 'review' }, null), true);
 });
 
+test('an upgrade refreshes untouched prompts and preserves saved overrides across later edits', async (t) => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'crew-prompts-test-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const handlers = new Map();
+  activate({ dataDir, extensionDir, handle: (name, handler) => handlers.set(name, handler) });
+  const read = handlers.get('crewLibrary');
+  const save = handlers.get('saveCrewLibrary');
+  const fresh = await read();
+  const old = structuredClone(fresh);
+  delete old.promptVersion;
+  old.revision = 7;
+  const oldDeveloper = 'Implement the confirmed scope under the project rules. Keep changes focused, verify the result, and report the affected files and revision.';
+  const oldReview = 'Check the task or subfeature against the confirmed scope and project rules. Record findings, test gaps, and a clear review verdict.';
+  old.roles.find(role => role.id === 'developer').prompt = oldDeveloper;
+  old.stages.find(stage => stage.id === 'review').prompt = oldReview;
+  old.roles.find(role => role.id === 'tester').prompt = '';
+  old.stages.find(stage => stage.id === 'testing').prompt = 'Check our supported clients.';
+  old.roles.push(customRole);
+  old.stages.push(customStage);
+  await writeFile(path.join(dataDir, 'crew-library.json'), JSON.stringify(old));
+
+  const updated = await read();
+  assert.equal(updated.revision, 8);
+  assert.deepEqual(await read(), updated);
+  assert.deepEqual(updated.roles.find(role => role.id === 'developer'), fresh.roles.find(role => role.id === 'developer'));
+  assert.deepEqual(updated.stages.find(stage => stage.id === 'review'), fresh.stages.find(stage => stage.id === 'review'));
+  assert.equal(updated.roles.find(role => role.id === 'tester').prompt, '');
+  assert.equal(updated.stages.find(stage => stage.id === 'testing').prompt, 'Check our supported clients.');
+  assert.deepEqual(updated.roles.at(-1), customRole);
+  assert.deepEqual(updated.stages.at(-1), customStage);
+  await assert.rejects(save(old), /changed in another window/);
+  updated.roles.find(role => role.id === 'developer').prompt = oldDeveloper;
+  const edited = await save(updated);
+  assert.equal(edited.roles.find(role => role.id === 'developer').prompt, oldDeveloper);
+  assert.deepEqual(await read(), edited);
+});
+
 test('replacing a custom role updates stage defaults, saved presets and the open launch draft', () => {
   const library = defaultCrewLibrary();
   const current = { assignments: { review: customRole.id }, team: { [customRole.id]: selection } };

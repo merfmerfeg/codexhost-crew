@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { checkedCrewPlan, crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewFallbackName, crewSlug, crewSnapshot, crewTitlePrefix } from './crew-model.mjs';
-import { checkedCrewLibrary, crewConfiguration, defaultCrewLibrary } from './crew-library.mjs';
+import { checkedCrewLibrary, crewConfiguration, currentCrewLibrary } from './crew-library.mjs';
 import { checkedChoices, crewLaunchDirectory, featureFiles, readProgress, readJson, roles, selectedChoices, stages, threadId, writeJson } from './state.mjs';
 
 const run = promisify(execFile);
@@ -75,14 +75,14 @@ export function activate(ctx, execute = run) {
   let saveQueue = Promise.resolve();
   let libraryQueue = Promise.resolve();
   const libraryPath = path.join(ctx.dataDir, 'crew-library.json');
-  const crewLibrary = async () => await readJson(libraryPath) ?? defaultCrewLibrary();
+  const crewLibrary = async () => currentCrewLibrary(await readJson(libraryPath));
 
   function changeLibrary(update) {
     const result = libraryQueue.then(async () => {
       const current = await crewLibrary();
       const proposed = update(current);
       if (proposed === current) return current;
-      const library = { revision: current.revision + 1, ...checkedCrewLibrary(proposed) };
+      const library = { revision: current.revision + 1, promptVersion: current.promptVersion, ...checkedCrewLibrary(proposed) };
       await writeJson(libraryPath, library);
       return library;
     });
