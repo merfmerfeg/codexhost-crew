@@ -35,7 +35,9 @@ export function activateLauncher(api) {
           <small class="cc-attachment-note" role="status" hidden></small>
           <input type="file" class="cc-file-input" multiple hidden></div>
         <label class="cc-toggle-row"><input type="checkbox" class="cc-switch" name="split"><span>Split into subfeatures
-          <small class="cc-split-hint">Subfeatures run one after another. Leave the list empty and the coordinator will propose a split after research.</small></span></label>
+          <small class="cc-split-hint"></small></span></label>
+        <label class="cc-toggle-row cc-parallel" hidden><input type="checkbox" class="cc-switch" name="parallel"><span>Run subfeatures in parallel when possible
+          <small>The main architect checks dependencies and decides which can run together.</small></span></label>
         <div class="cc-subfeatures"></div>
       </section>
       <section class="cc-column cc-stages" data-column="stages"></section>
@@ -55,6 +57,7 @@ export function activateLauncher(api) {
   const body = dialog.querySelector('.cc-dialog-body');
   const taskField = form.elements.namedItem('description');
   const splitField = form.elements.namedItem('split');
+  const parallelField = form.elements.namedItem('parallel');
   const subfeatures = dialog.querySelector('.cc-subfeatures');
   const stageColumn = dialog.querySelector('.cc-stages');
   const teamColumn = dialog.querySelector('.cc-team');
@@ -150,7 +153,7 @@ export function activateLauncher(api) {
   };
   const modelFor = (choice) => availableProvider(choice?.harness)?.models.find(({ id }) => id === choice?.model);
   const seq = () => library.stages.filter(({ id }) => Object.hasOwn(assignments, id));
-  const needed = (role) => Object.values(assignments).includes(role);
+  const needed = (role) => Object.values(assignments).includes(role) || (role === 'architect' && splitField.checked && parallelField.checked);
   const activeRoles = () => library.roles.map(({ id }) => id).filter(needed);
   const preferredOpenRole = () => needed('developer') ? 'developer' : activeRoles()[0];
   const roleTag = (id) => {
@@ -173,7 +176,7 @@ export function activateLauncher(api) {
     const count = pieces.filter((part) => part.trim()).length;
     dialog.querySelector('.cc-narrow-heading').textContent =
       splitField.checked && count ? count + ' subfeatures' : '';
-    dialog.querySelector('.cc-split-hint').textContent = 'Subfeatures run one after another. Leave the list empty and the coordinator will propose a split'
+    dialog.querySelector('.cc-split-hint').textContent = 'Each subfeature gets its own coordinator. Leave the list empty to request a split'
       + (Object.hasOwn(assignments, 'research') ? ' after research.' : '.');
     const summary = dialog.querySelector('.cc-summary');
     summary.innerHTML = seq().length + ' stages · ' + activeRoles().length + ' roles'
@@ -185,6 +188,8 @@ export function activateLauncher(api) {
   }
 
   function drawTask() {
+    parallelField.closest('label').hidden = !splitField.checked;
+    parallelField.disabled = !splitField.checked;
     subfeatures.hidden = !splitField.checked;
     subfeatures.innerHTML = '<div class="cc-pieces">' + pieces.map((name, index) =>
       '<div class="cc-piece" data-piece="' + index + '">' + button('cc-grip', 'move-piece', crewIcon('grip'),
@@ -312,7 +317,7 @@ export function activateLauncher(api) {
       const reasonItems = values.map((level) => option('reasoning', id, level, crewMeter(values, level)
         + html(crewLevel(level)), '', level === choice?.thinking)).join('');
       return '<article class="cc-role' + (chosen ? '' : ' cc-off') + (active ? ' cc-role-open' : '') + '">'
-        + '<div class="cc-role-top">' + check('role', id, chosen, label, !chosen)
+        + '<div class="cc-role-top">' + check('role', id, chosen, label, !chosen || (id === 'architect' && parallelField.checked))
         + button('cc-role-summary', 'role-open', '<span class="cc-role-title"><span class="cc-role-glyph">' + crewIcon(icon) + '</span><b>' + html(label) + '</b>'
           + (!chosen ? '<small>Not needed · no stages</small>'
             : !active && model ? '<small class="cc-reasoning">' + levelContent(model, choice.thinking) + '</small>' : '')
@@ -346,6 +351,7 @@ export function activateLauncher(api) {
     assignments = saved?.assignments ? { ...saved.assignments }
       : Object.fromEntries(library.stages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
     splitField.checked = saved?.split ?? base.split;
+    parallelField.checked = splitField.checked && saved?.parallel === true;
     team = saved?.team ? { ...saved.team } : (team ?? {});
     preset = id;
     openRole = preferredOpenRole();
@@ -560,8 +566,12 @@ export function activateLauncher(api) {
     const element = event.target;
     const { id } = element.dataset;
     if (element === splitField) {
+      if (!splitField.checked) parallelField.checked = false;
       preset = 'custom';
       drawTask();
+    } else if (element === parallelField) {
+      preset = 'custom';
+      fillDefaults();
     } else if (element.dataset.do === 'stage') {
       const stage = library.stages.find((entry) => entry.id === id);
       if (element.checked) assignments[id] = stage.role;
@@ -584,7 +594,7 @@ export function activateLauncher(api) {
 
   function configuration() {
     const enabledRoles = activeRoles();
-    return { assignments: { ...assignments }, enabledRoles, split: splitField.checked,
+    return { assignments: { ...assignments }, enabledRoles, split: splitField.checked, parallel: splitField.checked && parallelField.checked,
       team: Object.fromEntries(enabledRoles.filter((id) => team[id]).map((id) => [id, team[id]])) };
   }
 
@@ -683,6 +693,7 @@ export function activateLauncher(api) {
         assignments = config.assignments;
         team = config.team;
         splitField.checked = config.split;
+        parallelField.checked = config.parallel;
         preset = 'custom';
         openRole = preferredOpenRole();
         drawTask();

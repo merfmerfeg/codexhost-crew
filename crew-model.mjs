@@ -16,6 +16,7 @@ export const crewStages = [
   { id: 'architecture', label: 'Architecture', role: 'architect', group: 'before' },
   { id: 'development', label: 'Development', role: 'developer', group: 'each' },
   { id: 'review', label: 'Code review', role: 'reviewer', group: 'each' },
+  { id: 'architecture-review', label: 'Architecture review', role: 'architect', group: 'each' },
   { id: 'testing', label: 'Testing', role: 'tester', group: 'each' },
   { id: 'cleanup', label: 'Cleanup', role: 'developer', group: 'after' },
   { id: 'acceptance', label: 'Acceptance', role: 'user', group: 'after' },
@@ -107,6 +108,9 @@ export function checkedCrewPlan(input, library) {
     throw new Error('Choose roles from the Crew team.');
   }
   const enabledRoles = [...new Set(input.enabledRoles)];
+  const split = input.split === true;
+  const parallel = split && input.parallel === true;
+  if (parallel && !enabledRoles.includes('architect')) throw new Error('Choose the main architect for parallel planning.');
   const stageIds = Object.keys(input.assignments ?? {});
   if (!stageIds.length || stageIds.some((id) => !definitions.some((stage) => stage.id === id))) {
     throw new Error('Select at least one stage.');
@@ -120,7 +124,7 @@ export function checkedCrewPlan(input, library) {
   });
   const team = {};
   for (const id of enabledRoles) {
-    const used = stages.some(({ role }) => role === id);
+    const used = stages.some(({ role }) => role === id) || (parallel && id === 'architect');
     const chosen = input.team?.[id];
     if (!used && !chosen) continue;
     const choice = crewModelChoice(chosen);
@@ -130,8 +134,8 @@ export function checkedCrewPlan(input, library) {
     team[id] = choice;
   }
   const name = text(input.name, 100) || crewName(description);
-  const split = input.split === true;
   return { name, slug: crewSlug(name), description, split, subfeatures: split ? crewSubfeatures(input.subfeatures) : [], stages, enabledRoles, team,
+    ...(split && (library || typeof input.parallel === 'boolean') ? { subfeatureCoordinators: true, parallel } : {}),
     ...(library ? { roles: roles.filter(({ id }) => enabledRoles.includes(id)).map((role) => ({ ...role })) } : {}) };
 }
 
@@ -154,7 +158,8 @@ export function crewSnapshot(plan, input, previous, time = new Date().toISOStrin
   const keys = crewSteps(plan).map(({ key }) => key);
   const step = active ? input.step : null;
   const awaitingSplit = input.kind === 'waiting' && step === 'split' && plan.split && !plan.subfeatures.length;
-  if (active && !keys.includes(step) && !awaitingSplit && !(input.kind === 'waiting' && step === 'confirm')) {
+  const coordinating = step === 'subfeatures' && plan.subfeatureCoordinators && plan.subfeatures.length;
+  if (active && !keys.includes(step) && !coordinating && !awaitingSplit && !(input.kind === 'waiting' && step === 'confirm')) {
     throw new Error('Choose a step in the current Crew plan.');
   }
   if (!Array.isArray(input.completed) || input.completed.some((key) => !keys.includes(key))) {

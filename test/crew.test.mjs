@@ -43,8 +43,8 @@ test('Crew runs a bug fix with exactly its four selected stages and three roles'
 test('Crew schedules shared stages once and repeats selected per-subfeature stages in order', () => {
   const plan = checkedCrewPlan(draft('large', ['Drafts queue', 'Sync conflict resolution']));
   assert.deepEqual(crewSteps(plan).map(({ key }) => key), [
-    'research', 'architecture', '1/development', '1/review', '1/testing',
-    '2/development', '2/review', '2/testing', 'cleanup', 'acceptance',
+    'research', 'architecture', '1/development', '1/review', '1/architecture-review', '1/testing',
+    '2/development', '2/review', '2/architecture-review', '2/testing', 'cleanup', 'acceptance',
   ]);
   const state = crewSnapshot(plan, {
     kind: 'running', step: '2/development', round: 2, completed: ['research', '1/testing', '2/development'],
@@ -169,12 +169,13 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
   let launches = 0;
   let messageFile;
   let helper;
-  const cli = async (...args) => {
+  const cliAs = async (thread, ...args) => {
     const { stdout } = await execute(process.execPath, [helper, '--data-dir', dataDir, ...args], {
-      cwd: workspace, windowsHide: true, env: { ...process.env, CODEXHOST_DATA_DIR: workspace, CODEX_THREAD_ID: 'fixture-coordinator' },
+      cwd: workspace, windowsHide: true, env: { ...process.env, CODEXHOST_DATA_DIR: workspace, CODEXHOST_THREAD_ID: thread, CODEX_THREAD_ID: thread },
     });
     return JSON.parse(stdout);
   };
+  const cli = (...args) => cliAs('fixture-coordinator', ...args);
   try {
     await mkdir(dataDir, { recursive: true });
     await mkdir(workspace);
@@ -324,22 +325,22 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await cli('progress', '--data-json', JSON.stringify({ kind: 'waiting', step: 'split', completed: ['research'] }));
     await cli('split', '--data-json', JSON.stringify(['Drafts queue', 'Sync']));
     const confirmedScope = 'Restore queued drafts when the app reconnects.';
-    const development = { kind: 'running', step: '1/development', completed: ['research', 'architecture'], confirmedScope };
+    const development = { kind: 'running', step: 'subfeatures', completed: ['research', 'architecture'], confirmedScope };
     await cli('progress', '--data-json', JSON.stringify(development));
     const started = await panel({ thread: 'fixture-coordinator', crew: true });
     assert.equal(started.title, refinedName);
     assert.equal(hostNames.get('fixture-coordinator'), 'Crew · ' + refinedName);
     assert.deepEqual(hostCalls.map(({ method }) => method), ['thread/read', 'codexhost/thread/title/generate', 'thread/read', 'thread/name/set']);
     assert.equal(hostCalls[1].params.prompt, confirmedScope + '\nDrafts queue · Sync');
-    await cli('progress', '--data-json', JSON.stringify({ ...development, step: '2/development' }));
+    await cli('progress', '--data-json', JSON.stringify(development));
     assert.equal(hostCalls.length, 4);
     assert.deepEqual(started.crew.subfeatures, ['Drafts queue', 'Sync']);
-    assert.equal(started.progress.step, '1/development');
+    assert.equal(started.progress.step, 'subfeatures');
     assert.equal(started.progress.version, 2);
     assert.equal(started.crew.roles.find(({ id }) => id === customRole.id).prompt, customRole.prompt);
     assert.deepEqual(crewSteps(started.crew).map(({ key }) => key), [
-      'research', 'architecture', '1/development', '1/review', '1/' + customStage.id, '1/testing',
-      '2/development', '2/review', '2/' + customStage.id, '2/testing', 'cleanup', 'acceptance',
+      'research', 'architecture', '1/development', '1/review', '1/' + customStage.id, '1/architecture-review', '1/testing',
+      '2/development', '2/review', '2/' + customStage.id, '2/architecture-review', '2/testing', 'cleanup', 'acceptance',
     ]);
     failNaming = true;
     const fallbackPlan = {
@@ -355,10 +356,10 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await mkdir(fallbackFolder);
     const fallbackJournal = path.join(fallbackFolder, 'status.md');
     await writeFile(fallbackJournal, '# Crew run');
-    await cli('claim', '--launch', fallbackId, '--thread', 'fixture-fallback');
-    await cli('bind', '--journal', fallbackJournal, '--thread', 'fixture-fallback');
+    await cliAs('fixture-fallback', 'claim', '--launch', fallbackId);
+    await cliAs('fixture-fallback', 'bind', '--journal', fallbackJournal);
     hostNames.set('fixture-fallback', 'User title');
-    await cli('progress', '--data-json', JSON.stringify(development), '--thread', 'fixture-fallback');
+    await cliAs('fixture-fallback', 'progress', '--data-json', JSON.stringify({ ...development, step: '1/development' }));
     assert.equal(hostNames.get('fixture-fallback'), 'User title');
     assert.deepEqual(hostCalls.slice(4).map(({ method }) => method), ['thread/read']);
   } finally {

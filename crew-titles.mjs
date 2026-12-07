@@ -5,6 +5,7 @@ import { crewSteps, crewTitlePrefix } from './crew-model.mjs';
 
 export function startsCrewDevelopment(plan, snapshot, previous) {
   if (snapshot.kind !== 'running') return false;
+  if (snapshot.step === 'subfeatures' && plan.subfeatureCoordinators) return previous?.step !== 'subfeatures';
   const steps = crewSteps(plan);
   const startsAt = plan.stages.some(({ id }) => id === 'development') ? 'development' : steps[0]?.id;
   const keys = new Set(steps.filter(({ id }) => id === startsAt).map(({ key }) => key));

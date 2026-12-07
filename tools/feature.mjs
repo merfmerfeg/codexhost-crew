@@ -1,8 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, promisify } from 'node:util';
+import { approveWaves, partContext, preparePart, registerPart, reportPart, rootProgress, subfeatureState } from '../crew-subfeatures.mjs';
 import { crewRoleTaskNames, crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
 import { refineCrewTitle, startsCrewDevelopment } from '../crew-titles.mjs';
 import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, threadId, writeJson } from '../state.mjs';
@@ -11,19 +14,27 @@ function claimedCrew(feature) {
   return { prepared: true, started: Boolean(feature.journal), ...feature, roleTaskNames: crewRoleTaskNames(feature.crew) };
 }
 
+async function hostCommand(dataDir, workspace, args) {
+  const config = await readJson(path.join(dataDir, 'host-cli.json'));
+  const executable = process.env.CODEXHOST_CLI_PATH || config?.executable || 'codexhost';
+  const { stdout } = await promisify(execFile)(executable, args, { cwd: workspace, windowsHide: true, timeout: 45000 });
+  return JSON.parse(stdout);
+}
+
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    thread: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
+    thread: { type: 'string' }, subfeature: { type: 'string' }, assignment: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
     workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
     'data-json': { type: 'string' }, 'data-file': { type: 'string' }, 'data-dir': { type: 'string' }, launch: { type: 'string' },
   } });
   const [command] = positionals;
-  if (positionals.length !== 1 || !['prepare', 'claim', 'read', 'bind', 'split', 'progress'].includes(command)) {
-    throw new Error('Usage: feature.mjs prepare | claim --launch <id> | read | bind --journal <status.md> | split/progress --data-json <JSON>');
+  if (positionals.length !== 1 || !['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress'].includes(command)) {
+    throw new Error('Choose prepare, claim, read, bind, split, progress, schedule, dispatch, part-read or part-progress.');
   }
   const hostDir = process.env.CODEXHOST_DATA_DIR || path.join(os.homedir(), '.codexhost');
   const dataDir = values['data-dir'] ?? path.join(hostDir, 'host-extension-data', extensionId);
-  const thread = values.thread ?? process.env.CODEX_THREAD_ID;
+  const caller = process.env.CODEXHOST_THREAD_ID || process.env.CODEX_THREAD_ID;
+  const thread = values.thread ?? caller;
   const files = featureFiles(dataDir, thread);
   const before = await readJson(files.feature);
   const roleOverrides = values['roles-json'] ? checkedChoices(JSON.parse(values['roles-json'])) : null;
@@ -60,11 +71,50 @@ async function main() {
 
   if (!before && command === 'read') return { prepared: false, choices: null };
   if (!before) throw new Error('Claim the Crew run before recording progress.');
-  if (command === 'read' && before.crew) return claimedCrew(before);
-  if (command === 'progress' || command === 'split') {
+  const index = Number(values.subfeature);
+  if (command === 'read' && before.crew) return { ...claimedCrew(before),
+    ...(before.journal && before.crew.subfeatureCoordinators ? await subfeatureState(before) : {}) };
+  if (command === 'part-read') return partContext(before, index, caller, values.assignment);
+  if (['progress', 'split', 'schedule', 'dispatch', 'part-progress'].includes(command)) {
     if (!before.journal) throw new Error('Bind status.md before recording progress.');
     if (Boolean(values['data-json']) === Boolean(values['data-file'])) throw new Error('Specify either --data-json or --data-file.');
-    const input = JSON.parse((values['data-json'] ?? await readFile(values['data-file'], 'utf8')).replace(/^\uFEFF/, ''));
+    let input = JSON.parse((values['data-json'] ?? await readFile(values['data-file'], 'utf8')).replace(/^\uFEFF/, ''));
+    if (command === 'part-progress') {
+      const snapshot = await reportPart(before, index, caller, input);
+      if (['done', 'stopped', 'waiting'].includes(snapshot.kind)) {
+        // A child can finish its watched turn while its own roles are still working.
+        // Notify the parent explicitly when there is a decision or a handoff.
+        const notice = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+        const receipt = path.join(path.dirname(before.journal), 'crew-state', before.runId, String(index), 'notice.json');
+        if ((await readJson(receipt))?.notice !== notice) {
+          const message = 'Crew subfeature ' + index + ' (' + before.crew.subfeatures[index - 1] + ') is ' + snapshot.kind
+            + '. Read its saved progress and coordinator thread before continuing. ' + (snapshot.waiting || snapshot.summary);
+          await hostCommand(dataDir, before.workspace, ['thread', 'send', threadId(thread), '--mailbox', 'true', '--message', message, '--format', 'compact']);
+          await writeJson(receipt, { notice });
+        }
+      }
+      return snapshot;
+    }
+    if (before.crew?.subfeatureCoordinators && caller && threadId(thread) !== threadId(caller)) throw new Error('Only the main coordinator can update the shared run.');
+    if (command === 'schedule') return approveWaves(before, input);
+    if (command === 'dispatch') {
+      const request = await preparePart(before, index, input.workspace, input.brief);
+      const workspace = request.workspace;
+      if (request.thread) return { thread: request.thread, resumed: true };
+      const guide = fileURLToPath(new URL('../skill/crew/subfeatures.md', import.meta.url));
+      const message = [
+        'You are the coordinator for subfeature ' + index + '. Read ' + JSON.stringify(guide) + ', section "Subfeature coordinator".',
+        'Your parent is ' + threadId(thread) + '. Read your assignment immediately by running this command as an argument array:',
+        JSON.stringify([process.execPath, fileURLToPath(import.meta.url), 'part-read', '--data-dir', dataDir, '--thread', threadId(thread), '--subfeature', String(index), '--assignment', request.requestId]),
+        'Keep those helper arguments for part-progress. Report the outcome to the main coordinator.',
+      ].join('\n');
+      const name = ('Coordinator · ' + index + ' · ' + before.crew.subfeatures[index - 1]).slice(0, 120);
+      const result = await hostCommand(dataDir, workspace,
+        ['delegate', 'start', '--harness', 'codex', '--parent-thread', threadId(thread), '--cwd', workspace,
+          '--task-name', name, '--task', message, '--request-id', request.requestId, '--watch', 'true', '--format', 'compact']);
+      await registerPart(before, index, result.thread, request.requestId);
+      return result;
+    }
     const file = path.join(path.dirname(before.journal), 'status.json');
     const previous = await readJson(file);
     if (command === 'split') {
@@ -76,6 +126,7 @@ async function main() {
       return { updated: true, subfeatures };
     }
     if (previous && previous.version !== (before.crew ? 2 : 1)) throw new Error('Unsupported status.json version.');
+    if (before.crew?.subfeatureCoordinators) input = rootProgress(before, input, await subfeatureState(before));
     const snapshot = before.crew ? crewSnapshot(before.crew, input, previous) : progressSnapshot(input, previous);
     await writeJson(file, snapshot);
     if (before.crew && startsCrewDevelopment(before.crew, snapshot, previous)) {

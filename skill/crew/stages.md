@@ -18,6 +18,7 @@ Keep the shared plan and one-time reports in the run folder. In a split run, wri
 | `03-spec.md` | Keep the shared scope, proposed behavior, acceptance criteria, and verification plan. The coordinator keeps it current with contributions from the assigned roles. |
 | `04-dev-notes.md` | Stage `development` records changes, branch and revisions, and how to run and verify the work. |
 | `05-review.md` | Stage `review` records blocking and non-blocking findings, checks, and a verdict for each round. |
+| `05-architecture-review.md` | Stage `architecture-review` checks the implemented boundaries, contracts, and assumptions against the agreed design and records the architect's verdict. |
 | `06-test-report.md` | Stage `testing` records the tested revision, results by criterion, evidence, and any check that could not run. Keep results by round. |
 | `07-acceptance.md` | At stage `acceptance`, the coordinator records the evidence by criterion and the user's decision. |
 | `08-docs.md` | If the run updates project documentation, record the pages and what changed. |

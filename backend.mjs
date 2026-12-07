@@ -7,12 +7,13 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { checkedCrewPlan, crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewFallbackName, crewSlug, crewSnapshot, crewTitlePrefix } from './crew-model.mjs';
 import { checkedCrewLibrary, crewConfiguration, currentCrewLibrary } from './crew-library.mjs';
+import { subfeatureState } from './crew-subfeatures.mjs';
 import { checkedChoices, crewLaunchDirectory, featureFiles, readProgress, readJson, roles, selectedChoices, stages, threadId, writeJson } from './state.mjs';
 
 const run = promisify(execFile);
 const titleTimeout = 7_000;
 const coordinatorSources = [
-  'crew-model.mjs', 'crew-titles.mjs', 'state.mjs', 'tools/feature.mjs',
+  'crew-model.mjs', 'crew-titles.mjs', 'crew-subfeatures.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
   'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md',
 ];
 
@@ -313,6 +314,7 @@ export function activate(ctx, execute = run) {
         plan = checkedCrewPlan(draft, library);
       }
       const usedRoles = new Set(plan.stages.map(({ role }) => role));
+      if (plan.parallel) usedRoles.add('architect');
       usedRoles.delete('user');
       const modelInfo = Object.fromEntries(await Promise.all([...usedRoles].map(async (role) => {
         const choice = plan.team[role];
@@ -406,6 +408,7 @@ export function activate(ctx, execute = run) {
       const savedTitle = await readJson(files.title).catch(() => null);
       const title = savedTitle?.runId === feature.runId && savedTitle.title ? savedTitle.title : feature.title;
       return { runId: feature.runId, title, crew: feature.crew,
+        ...(feature.crew.subfeatureCoordinators && feature.journal ? await subfeatureState(feature) : {}),
         progress: status?.version === 2 ? status : crewSnapshot(feature.crew,
           { kind: 'waiting', step: 'confirm', completed: [], waiting: 'Confirm the plan in chat.' }, null, feature.createdAt) };
     }

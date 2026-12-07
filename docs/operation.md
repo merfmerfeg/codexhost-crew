@@ -18,10 +18,11 @@ With Node.js 24, run `npm test`, `node --check desktop.js`, and `node --check ba
 
 - Open **Crew** beside the composer and check that draft text and images appear. Select **Bug fix** and verify four stages and three roles. Open a stage picker and verify that each role icon and label fit on a single line.
 - Select **Large feature** and add subfeatures. Check the three stage groups and the **Task**, **Stages**, and **Team** tabs on a narrow viewport.
+- Enable **Run subfeatures in parallel when possible** and check that Team includes the main architect. In a split with two independent items and a third that depends on both, verify that the first two show separate active stages in the panel. Check that the third stays queued until both handoffs arrive.
 - Use **Edit roles** and **Edit stages** in both layouts. Create a role and stage, assign the role to the stage, and enable the stage in the launcher. Verify the draft survives the editors and that the stage stays unchecked in built-in presets. Save a preset using the custom role, then delete the role with a replacement and verify the preset and draft both use it.
 - In a test project, launch a task with multiple goals and confirm a narrower scope. Check that the coordinator's chat title reflects the confirmed work when Development starts and that new child chats show their assigned role and model. Verify progress, rework, and completion in the panel. On a narrow viewport, expand the Crew strip and confirm the composer is accessible.
 
-See the [coordinator guide](../skill/crew/host-panel.md) for `claim`, `bind`, `split`, and `progress`.
+See the [coordinator guide](../skill/crew/host-panel.md) for shared progress and the [subfeature guide](../skill/crew/subfeatures.md) for scheduling, dispatch and handoffs.
 
 ## Publish
 

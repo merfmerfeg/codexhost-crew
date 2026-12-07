@@ -316,6 +316,9 @@
 .cc-role-chip:disabled { color: var(--crew-text-disabled); background: transparent; }
 button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-toggle-row { display: flex; align-items: flex-start; gap: 12px; }
+.cc-parallel { margin-inline-start: 20px; }
+.cc-parallel[hidden] { display: none; }
+.cc-part-note { margin: 4px 0 8px 32px; overflow-wrap: anywhere; }
 .cc-toggle-row small { display: block; margin-top: 4px; line-height: 20px; }
 .crew-surface :is(.cc-switch, .cc-check) {
   appearance: none;

@@ -1,7 +1,7 @@
-# Crew 1.1.5
+# Crew 1.2.0
 
-The coordinator now asks CodexHost for a one-time notification whenever it assigns work or sends a role a follow-up. Once its own work is done, the coordinator can end its turn while the role continues. The stage stays active in the Crew panel.
+Each subfeature now has its own coordinator. It opens the role chats for its selected stages and reports questions and results to the main coordinator. The Large feature preset includes a separate Architecture review after Code review.
 
-When the role finishes or asks a question, the coordinator resumes and reads the thread before deciding what to do next. It reads a result immediately if the role has already stopped. If the notification times out while work is still running, the coordinator renews the watch.
+Select **Run subfeatures in parallel when possible** under **Split into subfeatures** to have the main architect check dependencies and shared resources. Independent subfeatures can run in separate workspaces. Dependent groups wait for earlier results. Splits run sequentially by default.
 
-Update Crew from **Plugins → Marketplace**. New runs use the revised coordinator instructions.
+The Crew panel shows each subfeature's group, status, active stage, and pending questions. You can follow several subfeatures at once in the main thread.

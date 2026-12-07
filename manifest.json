@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "big-feature-panel",
   "name": { "en": "Crew", "zh-CN": "Crew" },
-  "version": "1.1.5",
+  "version": "1.2.0",
   "author": "merfmerfeg",
   "repository": "https://github.com/merfmerfeg/codexhost-crew",
   "description": {

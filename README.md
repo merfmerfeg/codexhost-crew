@@ -10,7 +10,7 @@ In standalone CodexHost or CodexHost Web, open **Plugins → Marketplace**, sear
 
 Open a local project with an available Codex harness. Select **Crew** next to the composer and try the **Bug fix** preset for development, review, testing, and cleanup.
 
-Choose the roles, providers, and models for your run. The coordinator asks you to confirm the plan in a new thread. The Crew panel shows the current stage and subfeature.
+Choose the roles, providers, and models for your run. The coordinator asks you to confirm the plan in a new thread. Split tasks get a coordinator for each subfeature. Enable parallel execution to have the main architect group independent work. The Crew panel shows the status of each subfeature as it runs.
 
 Use **Edit roles** and **Edit stages** in the launcher to customize prompts, add roles and stages, or change the order of work.
 

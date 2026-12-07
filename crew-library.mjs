@@ -57,6 +57,8 @@ Assess readability, modularity, and opportunities for reuse using SOLID principl
 
 Trace the highest-risk scenario from its entry point to the observable result. Choose a case that gives different results under the intended behavior and a plausible mistake. On re-review, check the original failure and a nearby working scenario. Give a clear verdict and distinguish required fixes from recommendations.`,
 
+  'architecture-review': 'Review the implementation against the agreed design, shared contracts and accepted trade-offs. Check its integration with sibling subfeatures and identify any new overlap or dependency. Return a verdict with concrete evidence and required changes.',
+
   testing: `Verify the acceptance criteria on the supplied revision. For each criterion, record the starting conditions, expected and actual outcomes, and a status of passed, failed, or not checked. For the highest-risk scenario, run your own check through the normal entry point. For calculated or generated results, compare the content with the source data. Give minimal reproduction steps for a failure. For each omitted check, record why it was skipped and which conclusion remains open.`,
 
   cleanup: `Identify the temporary resources created by this run and the artifacts needed afterward. Preserve the work, reports, and verification evidence. Stop test environments that have finished their work and remove run-specific temporary resources within the authorization granted. Before removing a branch or worktree, verify that the intended changes reached the target branch and that local work is preserved. Report what remains and why.`,
@@ -66,8 +68,8 @@ Trace the highest-risk scenario from its entry point to the observable result. C
 
 export function defaultCrewLibrary() {
   return {
-    // An editor left open before the prompt update can still hold revision 0.
-    revision: 1,
+    // Invalidate drafts opened against an earlier built-in library.
+    revision: 2,
     promptVersion,
     roles: crewRoles.map((role) => ({ ...role, icon: role.id, prompt: rolePrompts[role.id] })),
     stages: crewStages.map((stage) => ({ ...stage, prompt: stagePrompts[stage.id] })),
@@ -77,7 +79,8 @@ export function defaultCrewLibrary() {
 
 export function currentCrewLibrary(saved) {
   if (!saved) return defaultCrewLibrary();
-  if (saved.promptVersion !== undefined) return saved;
+  const missingReview = !saved.stages.some(stage => stage.id === 'architecture-review');
+  if (saved.promptVersion !== undefined && !missingReview) return saved;
 
   function refresh(entries, previous, current) {
     return entries.map((entry) => Object.hasOwn(previous, entry.id) && entry.prompt === previous[entry.id]
@@ -85,12 +88,20 @@ export function currentCrewLibrary(saved) {
       : entry);
   }
 
+  const stages = saved.promptVersion === undefined ? refresh(saved.stages, previousStagePrompts, stagePrompts) : [...saved.stages];
+  if (missingReview) {
+    const review = defaultCrewLibrary().stages.find(stage => stage.id === 'architecture-review');
+    const labels = new Set(stages.map(stage => stage.label.toLowerCase()));
+    for (let n = 2; labels.has(review.label.toLowerCase()); n++) review.label = 'Architecture review ' + n;
+    const at = stages.findIndex(stage => stage.id === 'review');
+    stages.splice(at + 1, 0, review);
+  }
   return {
     ...saved,
     revision: saved.revision + 1,
     promptVersion,
-    roles: refresh(saved.roles, previousRolePrompts, rolePrompts),
-    stages: refresh(saved.stages, previousStagePrompts, stagePrompts),
+    roles: saved.promptVersion === undefined ? refresh(saved.roles, previousRolePrompts, rolePrompts) : saved.roles,
+    stages,
   };
 }
 
@@ -104,12 +115,14 @@ export function crewConfiguration(input, library) {
   const assignments = Object.fromEntries(library.stages.filter(({ id }) => Object.hasOwn(input?.assignments ?? {}, id))
     .map(({ id, role }) => [id, id === 'acceptance' || !roles.has(input.assignments[id]) ? role : input.assignments[id]]));
   const enabledRoles = [...new Set(Object.values(assignments).filter((role) => role !== 'user'))];
+  const parallel = input?.split === true && input.parallel === true;
+  if (parallel && !enabledRoles.includes('architect')) enabledRoles.push('architect');
   const team = {};
   for (const role of enabledRoles) {
     const choice = crewModelChoice(input.team?.[role]);
     if (choice) team[role] = choice;
   }
-  return { assignments, enabledRoles, split: input?.split === true, team };
+  return { assignments, enabledRoles, split: input?.split === true, parallel, team };
 }
 
 export function checkedCrewLibrary(input) {

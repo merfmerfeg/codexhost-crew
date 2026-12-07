@@ -39,6 +39,11 @@ export function renderCrewPanel(root, view, api, layout) {
   const accepted = progress.completed.includes(view.crew ? 'acceptance' : '6');
   const terminal = done || stopped;
   const current = steps.find(({ key }) => key === progress.step);
+  const parts = view.parts ?? [];
+  const phase = progress.step === 'subfeatures';
+  const partStatus = (part) => part?.progress?.kind ?? (part?.thread ? 'running' : 'queued');
+  const runningCount = parts.filter(part => partStatus(part) === 'running').length;
+  const completedKeys = new Set([...progress.completed, ...parts.flatMap(part => part.progress?.completed ?? [])]);
   const activeRole = current?.role;
   const roleDefinition = (role) => (plan.roles ?? crewRoles).find(({ id }) => id === role);
   const roleIcon = (role) => crewIcon(roleDefinition(role)?.icon ?? role);
@@ -52,7 +57,7 @@ export function renderCrewPanel(root, view, api, layout) {
   const state = terminal ? (stopped ? 'stopped' : 'done') : waiting ? 'waiting' : 'active';
   const heading = stopped ? 'Stopped' : done ? (accepted ? 'Accepted' : 'Completed')
     : progress.step === 'split' ? 'Confirm subfeatures' : progress.step === 'confirm' ? 'Confirm the launch'
-      : (current?.label ?? 'Preparing the plan') + (progress.round > 1 ? ' · round ' + progress.round : '');
+      : phase ? 'Subfeatures' : (current?.label ?? 'Preparing the plan') + (progress.round > 1 ? ' · round ' + progress.round : '');
 
   function row(label, status, meta = '', css = '', count = '') {
     const description = { done: 'Done', active: 'In progress', queued: 'Upcoming', rework: 'Sent back', waiting: 'Waiting for you', stopped: 'Stopped' }[status];
@@ -60,23 +65,26 @@ export function renderCrewPanel(root, view, api, layout) {
       + crewIcon(status) + '</span>' + (count ? '<span class="cc-plan-number">' + count + '</span>' : '')
       + '<span class="cc-plan-name">' + html(label) + '</span>' + (meta ? '<small>' + html(meta) + '</small>' : '') + '</div>';
   }
-  function step(rowStep, nested = false) {
-    const selected = progress.step === rowStep.key;
-    const rewound = progress.rework?.from === rowStep.key;
-    const status = selected ? (waiting ? 'waiting' : 'active') : rewound ? 'rework'
-      : progress.completed.includes(rowStep.key) ? 'done' : 'queued';
-    const meta = selected ? (duration(progress.stepStartedAt, new Date().toISOString()) || (waiting ? 'your call' : ''))
+  function step(rowStep, nested = false, owner = progress) {
+    const selected = owner.step === rowStep.key;
+    const rewound = owner.rework?.from === rowStep.key;
+    const status = selected ? (owner.kind === 'waiting' ? 'waiting' : 'active') : rewound ? 'rework'
+      : completedKeys.has(rowStep.key) ? 'done' : 'queued';
+    const meta = selected ? (duration(owner.stepStartedAt, new Date().toISOString()) || (owner.kind === 'waiting' ? 'waiting' : ''))
       : rewound ? 'sent back' : rowStep.role === 'user' && status !== 'done' ? 'your call' : '';
-    return row(rowStep.label + (selected && progress.round > 1 ? ' · round ' + progress.round : ''),
+    return row(rowStep.label + (selected && owner.round > 1 ? ' · round ' + owner.round : ''),
       status, meta, nested ? 'cc-plan-nested' : '');
   }
 
   const groups = plan.subfeatures.map((part, index) => {
     const subfeature = index + 1;
     const nested = steps.filter((item) => item.subfeature === subfeature);
-    const completed = nested.length > 0 && nested.every((item) => progress.completed.includes(item.key));
-    const active = current?.subfeature === subfeature;
-    return { part, nested, subfeature, completed, active };
+    const child = parts[index];
+    const completed = child ? partStatus(child) === 'done' : nested.length > 0 && nested.every((item) => completedKeys.has(item.key));
+    const active = child ? ['running', 'waiting'].includes(partStatus(child)) : current?.subfeature === subfeature;
+    const status = child && ['waiting', 'stopped'].includes(partStatus(child)) ? partStatus(child)
+      : active ? 'active' : completed ? 'done' : 'queued';
+    return { part, nested, subfeature, child, completed, active, status };
   });
   const before = steps.filter((item) => item.group === 'before');
   const after = steps.filter((item) => item.group === 'after');
@@ -84,7 +92,7 @@ export function renderCrewPanel(root, view, api, layout) {
   const segmentStep = (item) => segment(progress.step === item.key ? (progress.rework ? 'rework' : state)
     : progress.completed.includes(item.key) ? 'done' : 'queued');
   const allSegments = plan.split ? before.map(segmentStep).join('')
-    + groups.map((group) => segment(group.active ? (progress.rework ? 'rework' : state) : group.completed ? 'done' : 'queued')).join('')
+    + groups.map((group) => segment(group.child?.progress?.rework ? 'rework' : group.status)).join('')
     + after.map(segmentStep).join('') : steps.map(segmentStep).join('');
   const bar = '<div aria-hidden="true" class="cc-progress-bar">' + allSegments + '</div>';
   const planHeader = '<h3 class="cc-section-title">Plan' + (timeLabel(progress.startedAt) ? '<small>started '
@@ -92,17 +100,27 @@ export function renderCrewPanel(root, view, api, layout) {
   const groupedPlan = plan.split ? before.map((item) => step(item)).join('')
     + '<h4 class="cc-plan-group">Subfeatures<small>' + groups.filter((item) => item.completed).length + ' of ' + groups.length + ' done</small></h4>'
     + (groups.length ? groups.map((group) => {
-      const label = row(group.part, group.active ? 'active' : group.completed ? 'done' : 'queued',
-        group.active ? 'in progress' : '', group.active ? 'cc-group-open' : '', group.subfeature);
-      const rows = group.nested.map((item) => step(item, true)).join('');
-      return terminal && rows ? '<details class="cc-plan-details"><summary>' + label + '</summary>' + rows + '</details>'
-        : label + (group.active ? rows : '');
+      const partProgress = group.child?.progress;
+      const wave = view.schedule?.waves?.findIndex(members => members.includes(group.subfeature)) ?? -1;
+      const statusLabel = { active: 'In progress', waiting: 'Waiting', stopped: 'Stopped', done: 'Done', queued: 'Queued' }[group.status];
+      const meta = [plan.parallel && wave >= 0 ? 'Group ' + (wave + 1) : '', statusLabel].filter(Boolean).join(' · ');
+      const label = row(group.part, group.status, meta, group.active ? 'cc-group-open' : '', group.subfeature);
+      const rows = group.nested.map((item) => step(item, true, partProgress ?? progress)).join('')
+        + (partProgress?.waiting ? '<p class="cc-part-note">' + html(partProgress.waiting) + '</p>' : '')
+        + (partProgress?.rework?.reason ? '<p class="cc-part-note">' + html(partProgress.rework.reason) + '</p>' : '');
+      const handoff = partProgress?.summary ? '<p class="cc-part-note">' + html(partProgress.summary) + '</p>' : '';
+      if (terminal || group.status === 'done' || group.status === 'stopped') {
+        return rows || handoff ? '<details class="cc-plan-details"><summary>' + label + '</summary>' + handoff + rows + '</details>' : label;
+      }
+      return label + (group.active ? rows : '');
     }).join('')
       : row(progress.step === 'split' ? 'Confirm the proposed split' : 'To be planned', progress.step === 'split' ? 'waiting' : 'queued'))
     + after.map((item) => step(item)).join('') : steps.map((item) => step(item)).join('');
 
   const now = assignment(activeRole);
-  const waitText = progress.waiting || (waiting ? 'Waiting for you · reply in chat' : 'In progress');
+  const waitText = progress.waiting || (phase ? (plan.parallel && !view.schedule ? 'Awaiting the main architect’s decision'
+    : runningCount + ' running · ' + parts.filter(part => partStatus(part) === 'waiting').length + ' waiting')
+    : waiting ? 'Waiting for you · reply in chat' : 'In progress');
   let card = '';
   if (terminal) {
     const elapsed = duration(progress.startedAt, progress.updatedAt);
@@ -123,14 +141,15 @@ export function renderCrewPanel(root, view, api, layout) {
   }
   const rework = progress.rework ? '<div class="cc-rework-callout">' + crewIcon('rework')
     + '<div>Sent back for rework' + (progress.rework.reason ? '<small>' + html(progress.rework.reason) + '</small>' : '') + '</div></div>' : '';
-  const team = plan.enabledRoles.filter((role) => !view.crew || plan.stages.some((item) => item.role === role)).map((role) => {
+  const team = plan.enabledRoles.filter((role) => !view.crew || (plan.parallel && role === 'architect') || plan.stages.some((item) => item.role === role)).map((role) => {
     const detail = assignment(role);
     const roleSteps = steps.filter((item) => item.role === role);
-    const roleState = activeRole === role ? (waiting ? 'waiting' : 'working')
-      : roleSteps.length && roleSteps.every((item) => progress.completed.includes(item.key)) ? 'done' : 'queued';
+    const working = parts.some(part => part.progress?.kind === 'running' && roleSteps.some(s => s.key === part.progress.step));
+    const roleState = working ? 'working' : activeRole === role ? (waiting ? 'waiting' : 'working')
+      : roleSteps.length && roleSteps.every((item) => completedKeys.has(item.key)) ? 'done' : 'queued';
     const details = [detail.provider, detail.model, detail.level ? crewLevel(detail.level) : ''].filter(Boolean).join(' · ');
     const assignedStages = [...new Set(roleSteps.map(({ label }) => label))].join(' · ');
-    return '<div class="cc-team-person' + (activeRole === role ? ' cc-on' : '') + '">' + roleIcon(role) + '<div>'
+    return '<div class="cc-team-person' + (roleState === 'working' ? ' cc-on' : '') + '">' + roleIcon(role) + '<div>'
       + html(detail.name) + (details ? '<small>' + html(details) + '</small>' : '')
       + (assignedStages ? '<small class="cc-role-assignments" hidden>' + html(assignedStages) + '</small>' : '')
       + '</div><small>' + roleState + '</small></div>';

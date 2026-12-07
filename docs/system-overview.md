@@ -6,6 +6,8 @@
 
 ## Roles and stages
 
+**Split into subfeatures** assigns a dedicated coordinator and role chats to each approved item. By default the main coordinator dispatches one item at a time. **Run subfeatures in parallel when possible** also enables the main architect in Team. The architect assesses dependencies, shared files, contracts and integration order, then recommends groups. Each group finishes before the next one starts. Concurrent items use separate workspaces. The built-in **Architecture review** stage is available alongside Code review and Testing and is selected in Large feature.
+
 Open **Edit roles** in **Team** to customize a role's name, icon, and prompt or add a role. Open **Edit stages** in **Stages** to choose a default role, run group, and prompt. Drag stages to reorder them. Use **Alt+Up** or **Alt+Down** to move a stage within its group, or change **Runs** to move it between groups. Acceptance belongs to the user and always runs last when selected.
 
 Both editors open in the launch dialog and preserve its draft. New stages start unchecked in the launcher. Choose **Save as preset** to keep a stage selection, role assignments, and model settings. Before deleting a role in use, the editor shows affected stage defaults, saved presets, and the open draft and asks for a replacement.
@@ -25,6 +27,8 @@ Before opening the coordinator thread, the backend saves `crew-launches/<id>/lau
 The backend keeps a copy of the packaged instructions and helper in the extension's data directory. Its directory name is based on the contents, so a running coordinator can continue using the same helper after an update. The Host CLI is discovered from the environment or the local installation.
 
 ## Progress
+
+In a coordinated split the main thread's panel lists each subfeature with its status, current stage, review round and any outstanding question. Each coordinator writes its own progress under `crew-state/<run-id>/` beside the parent journal. The parent helper reads these records together. Runs saved before 1.2 keep their original progress format and stage assignments. See [subfeature coordination](../skill/crew/subfeatures.md) for the dispatch and reporting commands.
 
 The coordinator requests a one-time Host notification when it assigns work to a role or sends a follow-up. While the role works, the stage stays active and the coordinator can end its turn. The Host wakes the coordinator when the role stops or needs input. The coordinator reads the role's thread before recording a verdict or moving on.
 

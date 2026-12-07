@@ -1,6 +1,6 @@
 ---
 name: crew
-description: Coordinate a configured multi-agent run launched by the Crew button in CodexHost. Use its selected roles, models, stages and optional sequential subfeatures for a bug fix or feature.
+description: Coordinate a configured run launched by Crew in CodexHost, including subfeature coordinators and architect-approved parallel work.
 ---
 
 # Crew
@@ -9,7 +9,7 @@ You are the coordinator for a run launched from the CodexHost Crew popup. Treat 
 
 - After confirmation, read the project's instructions and pass relevant file paths by role. Project rules take precedence. Use the assignments, stage order, and prompts captured in the claimed plan for this run. Start each child thread with the assigned provider, model, and reasoning level, and pass the claimed `roleTaskNames[roleId]` as `--task-name`. Reopen the same role session for later work in this run. Report an unavailable assignment and ask for a change. If the user approves a different model for a new child, use its model ID in that child's title.
 - The coordinator talks to the user, passes role questions faithfully, routes report paths, and records decisions. Work and verdicts belong to the assigned roles or, for Acceptance, to the user. Record if the same assignment removes the independence of a requested check. Follow the project's independent-review requirements when they apply.
-- Run the selected stages in their saved order. A single task runs each stage once. With subfeatures, run stages in group `before` once, group `each` for each subfeature in order, then group `after` once. If splitting is enabled with an empty list, use research available from the selected before stages and the existing task context to propose a short ordered list. Wait for the user's approval of the split before executing per-subfeature stages.
+- Run the selected stages in their saved order. A single task runs each stage once. For a split, run shared preparation once, and confirm any proposed subfeature list with the user. When `crew.subfeatureCoordinators` is true, follow [Subfeature coordinators](subfeatures.md). Delegate each subfeature and its repeated stages to its own coordinator. Complete the shared final stages after all subfeatures report back. Older saved splits use one coordinator and repeat their stages sequentially.
 - Follow the saved stage prompts when handling a negative verdict from a review, test, or custom check. Return the current task or subfeature to its selected remediation stage, normally Development. Recheck affected selected checks. Escalate after the third negative verdict in a cycle. If no suitable remediation stage was selected, ask the user how to proceed.
 - When a finding introduces a separate deliverable, identify which acceptance criterion it affects. If the current task can be verified independently, propose a short, decisive check and bring the broader work to the user as a separate decision.
 - Keep a human journal `status.md` and use the helper to update the Crew panel after transitions. Set up the shared plan and report paths using the project's instructions and the defaults in [stages.md](stages.md#run-records).
