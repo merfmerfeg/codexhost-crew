@@ -45,6 +45,7 @@ export function featureFiles(dataDir, id) {
   const directory = path.join(dataDir, 'chats', threadId(id));
   return {
     feature: path.join(directory, 'feature.json'),
+    launch: path.join(directory, 'coordinator-launch'),
     selection: path.join(directory, 'selection.json'),
     title: path.join(directory, 'crew-title.json'),
   };

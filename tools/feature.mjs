@@ -43,7 +43,8 @@ async function main() {
     const directory = crewLaunchDirectory(dataDir, values.launch);
     const record = await readJson(path.join(directory, 'launch.json'));
     if (!record?.plan) throw new Error('Crew launch not found.');
-    if (record.thread && featureFiles(dataDir, record.thread).feature !== files.feature) {
+    const coordinator = record.coordinatorThread ?? record.thread;
+    if (coordinator && featureFiles(dataDir, coordinator).feature !== files.feature) {
       throw new Error('This Crew run belongs to another thread.');
     }
     const workspace = await realpath(values.workspace ?? process.cwd());
@@ -52,6 +53,7 @@ async function main() {
     const feature = before ?? {
       runId: values.launch, name: record.plan.slug, title: record.plan.name, workspace,
       crew: record.plan, createdAt: new Date().toISOString(), attachments: record.attachments,
+      ...(record.coordinatorThread ? { existingCoordinator: true } : {}),
     };
     if (!before) await writeJson(files.feature, feature);
     return claimedCrew(feature);
@@ -129,7 +131,7 @@ async function main() {
     if (before.crew?.subfeatureCoordinators) input = rootProgress(before, input, await subfeatureState(before));
     const snapshot = before.crew ? crewSnapshot(before.crew, input, previous) : progressSnapshot(input, previous);
     await writeJson(file, snapshot);
-    if (before.crew && startsCrewDevelopment(before.crew, snapshot, previous)) {
+    if (before.crew && !before.existingCoordinator && startsCrewDevelopment(before.crew, snapshot, previous)) {
       const reserved = await writeFile(files.title, JSON.stringify({ runId: before.runId }), { flag: 'wx', mode: 0o600 })
         .then(() => true, () => false);
       if (reserved) {

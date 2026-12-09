@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "big-feature-panel",
   "name": { "en": "Crew", "zh-CN": "Crew" },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "merfmerfeg",
   "repository": "https://github.com/merfmerfeg/codexhost-crew",
   "description": {
@@ -10,8 +10,8 @@
     "zh-CN": "组建可配置的代理团队，在协调会话旁跟踪阶段、子任务和分工。"
   },
   "details": {
-    "en": "Select **Crew** next to the chat composer to start from your draft, including images. Choose a preset and assign harnesses and models to the roles you need. Use **Edit roles** and **Edit stages** to customize prompts, add roles and stages, and change the order of work.\n\nA coordinator opens a new thread and asks you to confirm the plan. Split larger changes into subfeatures and follow each stage in the Crew panel.",
-    "zh-CN": "点击聊天输入框旁的 **Crew**，即可使用当前草稿及其中的图片创建任务。选择预设并为所需角色分配代理和模型。通过 **Edit roles** 和 **Edit stages** 自定义提示词、添加角色与阶段，以及调整执行顺序。\n\n协调者会打开新会话并请你确认计划。较大的改动可以拆成多个子任务，并在 Crew 面板中跟踪各阶段的进度。"
+    "en": "Select **Crew** next to the composer to use the open chat as the coordinator and import your draft and images. Select **New crew** in the sidebar for a separate chat. Choose stages, roles, and models, then confirm the plan in the coordinator chat. Follow the run in the Crew panel.",
+    "zh-CN": "点击输入框旁的 **Crew**，可用当前会话协调任务，并导入草稿和图片。要新建独立会话，请点击侧边栏的 **New crew**。选择阶段、角色和模型后，在协调会话中确认计划，并在 Crew 面板跟踪进度。"
   },
   "categories": ["workflow"],
   "icon": "assets/crew-icon.png",

@@ -17,6 +17,16 @@ const coordinatorSources = [
   'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md',
 ];
 
+function hostFailure(error) {
+  for (const output of [error.stdout, error.stderr]) {
+    try {
+      const failure = JSON.parse(output)?.error;
+      if (typeof failure?.code === 'string') return failure;
+    } catch { /* The CLI may have exited before writing JSON. */ }
+  }
+  return error;
+}
+
 async function isFile(file) {
   return file && (await stat(file).catch(() => null))?.isFile();
 }
@@ -150,7 +160,13 @@ export function activate(ctx, execute = run) {
       });
       return JSON.parse(stdout);
     } catch (error) {
-      if (error?.code === 'ENOENT') throw new Error('CodexHost CLI could not be found. Open Crew from a local CodexHost installation.');
+      if (error?.code === 'ENOENT') throw new Error('CodexHost CLI could not be found. Open Crew from a local CodexHost installation.', { cause: error });
+      if (args[0] === 'thread') {
+        const cause = hostFailure(error);
+        if (args[1] === 'read') throw new Error('CodexHost could not read this coordinator chat.', { cause });
+        if (cause.code === 'MAILBOX_FULL') throw new Error('The chat mailbox is full. Retry after the queued messages run.', { cause });
+        throw new Error('Host did not confirm delivery. Check the coordinator chat.', { cause });
+      }
       throw new Error(launch ? 'Host did not confirm the new thread. Retry from this window.'
         : 'CodexHost could not load the catalog. Refresh the list to retry.');
     }
@@ -300,11 +316,51 @@ export function activate(ctx, execute = run) {
     });
   }
 
-  async function launchCrew({ directory, requestId, workspace, plan, draft, libraryRevision, attachments, digest, useAutomaticName }) {
+  async function sendCoordinatorLaunch(thread, workspace, requestId, file) {
+    const { launch } = featureFiles(ctx.dataDir, thread);
+    await mkdir(path.dirname(launch), { recursive: true });
+    try {
+      await writeFile(launch, requestId, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (await readFile(launch, 'utf8') === requestId) {
+        throw new Error('Crew delivery is pending or unconfirmed. Check the coordinator chat.');
+      }
+      throw new Error('A Crew launch is already pending in this chat. Open New crew to start a separate run.');
+    }
+    try {
+      const result = await host(['thread', 'send', thread, '--message-file', file, '--mailbox', 'true', '--format', 'json'], workspace, true);
+      if (!['started', 'mailbox'].includes(result.delivery)) {
+        throw new Error('Host did not confirm delivery. Check the coordinator chat.');
+      }
+    } catch (error) {
+      // An interrupted CLI call can leave an accepted message in the Host's mailbox.
+      if (error.cause?.details?.notStarted || ['ENOENT', 'THREAD_NOT_FOUND', 'THREAD_BUSY', 'MAILBOX_FULL', 'INVALID_ARGUMENT'].includes(error.cause?.code)) {
+        await rm(launch, { force: true });
+      }
+      throw error;
+    }
+    return thread;
+  }
+
+  async function launchCrew({ directory, requestId, workspace, coordinatorThread, plan, draft, libraryRevision, attachments, digest, useAutomaticName }) {
     const recordPath = path.join(directory, 'launch.json');
     const prior = await readJson(recordPath);
     if (prior?.digest !== undefined && prior.digest !== digest) throw new Error('Start a new launch after editing the plan.');
     if (prior?.thread) return { thread: prior.thread, name: prior.plan.name };
+    let current;
+    if (coordinatorThread) {
+      const existing = await readJson(featureFiles(ctx.dataDir, coordinatorThread).feature);
+      if (existing?.runId === requestId && prior) {
+        await writeJson(recordPath, { ...prior, thread: coordinatorThread });
+        return { thread: coordinatorThread, name: prior.plan.name };
+      }
+      if (existing) throw new Error('This chat already has a Crew run. Open New crew to start a separate run.');
+      current = await host(['thread', 'read', coordinatorThread, '--format', 'json'], workspace);
+      if (threadId(current.threadId) !== coordinatorThread || await project(current.cwd) !== workspace) {
+        throw new Error('The coordinator chat belongs to a different project.');
+      }
+    }
     const { skill, command } = await coordinatorFiles();
     let record = prior;
     if (!record) {
@@ -333,8 +389,11 @@ export function activate(ctx, execute = run) {
         await writeFile(file, bytes, { mode: 0o600 });
         files.push({ name, file });
       }
-      const name = useAutomaticName ? await nameRun(plan) : plan.name;
-      record = { digest, workspace, plan: { ...plan, name, slug: crewSlug(name), modelInfo }, attachments: files };
+      const name = useAutomaticName
+        ? (current ? (current.title?.trim().slice(0, 100) || crewFallbackName(plan.description)) : await nameRun(plan))
+        : plan.name;
+      record = { digest, workspace, plan: { ...plan, name, slug: crewSlug(name), modelInfo }, attachments: files,
+        ...(coordinatorThread ? { coordinatorThread } : {}) };
       await writeJson(recordPath, record);
     }
     const title = crewTitlePrefix + record.plan.name;
@@ -346,6 +405,7 @@ export function activate(ctx, execute = run) {
       command + ' claim --launch ' + requestId,
       '~~~',
       'Present the selected plan and wait for my confirmation in this thread before starting work. Reply in the language of my task.',
+      ...(coordinatorThread ? ['You are coordinating in the existing chat. Use its earlier discussion to recover the task scope, decisions, and constraints. Reply in the language of that discussion when no new task was provided.'] : []),
       ...(record.attachments.length ? ['List the attachments in the plan. To view images, use the local paths returned in attachments.'] : []),
       '',
       record.plan.description,
@@ -354,11 +414,12 @@ export function activate(ctx, execute = run) {
     const file = path.join(requestFolder, 'task.md');
     try {
       await writeFile(file, message, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-      const result = await host([
-        'delegate', 'start', '--harness', 'codex', '--cwd', workspace,
-        '--task-name', title, '--task-file', file, '--request-id', requestId, '--format', 'compact',
-      ], workspace, true);
-      const thread = threadId(result.thread);
+      const thread = coordinatorThread
+        ? await sendCoordinatorLaunch(coordinatorThread, workspace, requestId, file)
+        : threadId((await host([
+          'delegate', 'start', '--harness', 'codex', '--cwd', workspace,
+          '--task-name', title, '--task-file', file, '--request-id', requestId, '--format', 'compact',
+        ], workspace, true)).thread);
       await writeJson(recordPath, { ...record, thread });
       return { thread, name: record.plan.name };
     } finally {
@@ -371,6 +432,7 @@ export function activate(ctx, execute = run) {
     const directory = crewLaunchDirectory(ctx.dataDir, params?.requestId);
     const requestId = params.requestId.toLowerCase();
     const { plan: draft, libraryRevision } = params;
+    const coordinatorThread = params.coordinatorThread === undefined ? null : threadId(params.coordinatorThread);
     if (!draft || (libraryRevision !== undefined && (!Number.isSafeInteger(libraryRevision) || libraryRevision < 0))) {
       throw new Error('Provide a valid Crew plan.');
     }
@@ -380,6 +442,7 @@ export function activate(ctx, execute = run) {
     const upload = uploads.get(requestId);
     const attachments = readAttachments(params.attachments ?? [], upload);
     const launchInput = libraryRevision === undefined ? [workspace, plan] : [workspace, libraryRevision, draft];
+    if (coordinatorThread) launchInput.push(coordinatorThread);
     const hash = createHash('sha256').update(JSON.stringify(launchInput));
     for (const { name, bytes } of attachments) hash.update(JSON.stringify([name, bytes.length])).update(bytes);
     const digest = hash.digest('hex');
@@ -388,7 +451,7 @@ export function activate(ctx, execute = run) {
       if (pending.digest !== digest) throw new Error('Start a new launch after editing the plan.');
       return pending.result;
     }
-    const result = launchCrew({ directory, requestId, workspace, plan, draft, libraryRevision, attachments, digest, useAutomaticName });
+    const result = launchCrew({ directory, requestId, workspace, coordinatorThread, plan, draft, libraryRevision, attachments, digest, useAutomaticName });
     launching.set(requestId, { digest, result });
     try {
       return await result;

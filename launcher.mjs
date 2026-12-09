@@ -6,6 +6,7 @@ import { crewConfiguration, defaultCrewLibrary } from './crew-library.mjs';
 const presetKey = 'crew.custom-presets';
 const lastRunKey = 'crew.last-plan';
 const composerSelector = '[data-cx-region="conversation"] [data-composer-card]';
+const contextualTask = 'Use the discussion in this chat to propose the Crew task.';
 const getStored = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 };
@@ -66,7 +67,7 @@ export function activateLauncher(api) {
   const sidebarButton = document.createElement('button');
   sidebarButton.type = 'button';
   sidebarButton.className = 'crew-entry cc-new-crew';
-  sidebarButton.innerHTML = crewIcon('crew') + '<span>New crew</span><small>Ctrl+Shift+L</small>';
+  sidebarButton.innerHTML = crewIcon('crew') + '<span>New crew</span>';
   const composerButton = document.createElement('button');
   composerButton.type = 'button';
   composerButton.className = 'crew-entry cc-composer-crew';
@@ -77,6 +78,7 @@ export function activateLauncher(api) {
   let composerSlot;
   let frame;
   let workspace;
+  let coordinatorThread;
   let assignments;
   let team;
   let pieces;
@@ -108,6 +110,11 @@ export function activateLauncher(api) {
     return active && !active.isRemote ? active.cwd : null;
   }
 
+  function activeCoordinator() {
+    const active = api.session.getActive();
+    return active && !active.isBlank && !active.isRemote ? active.id : undefined;
+  }
+
   function syncEntries() {
     const sidebar = document.querySelector('[data-cx-region="sidebar"]');
     const newThread = sidebar?.querySelector('[class*="_newSessionRow"]');
@@ -135,8 +142,10 @@ export function activateLauncher(api) {
     const usable = Boolean(localWorkspace());
     for (const entry of [sidebarButton, composerButton]) {
       entry.disabled = !usable;
-      entry.title = usable ? 'Launch a crew · Ctrl+Shift+L' : 'Open a project to launch a crew';
     }
+    const unavailable = 'Open a project to launch a crew';
+    sidebarButton.title = usable ? 'Launch a crew in a new chat' : unavailable;
+    composerButton.title = usable ? 'Launch a crew · Ctrl+Shift+L' : unavailable;
     syncEntries();
   }
   const observer = new MutationObserver(() => {
@@ -181,8 +190,8 @@ export function activateLauncher(api) {
     const summary = dialog.querySelector('.cc-summary');
     summary.innerHTML = seq().length + ' stages · ' + activeRoles().length + ' roles'
       + (splitField.checked && count ? ' · ' + count + ' subfeatures' : '')
-      + '<span>' + html(libraryProblem || status || 'Opens a new thread') + '</span>';
-    submit.disabled = !libraryReady || pending || readingFiles || !taskField.value.trim() || !seq().length
+      + '<span>' + html(libraryProblem || status || (coordinatorThread ? 'Uses this chat as coordinator' : 'Opens a new thread')) + '</span>';
+    submit.disabled = !libraryReady || pending || readingFiles || (!coordinatorThread && !taskField.value.trim()) || !seq().length
       || library.roles.some(({ id }) => needed(id) && !modelFor(team[id]));
     form.querySelector('[data-do="save-preset"]').disabled = !libraryReady || pending;
   }
@@ -481,6 +490,7 @@ export function activateLauncher(api) {
   function launchDialog(copyDraft) {
     const project = localWorkspace();
     if (!project || dialog.open) return;
+    const target = copyDraft ? activeCoordinator() : undefined;
     if (workspace !== project || !assignments) {
       workspace = project;
       pieces = [];
@@ -494,6 +504,15 @@ export function activateLauncher(api) {
       taskField.value = '';
       applyPreset('feature');
     }
+    if (coordinatorThread !== target) {
+      pieces = [];
+      attachments = [];
+      taskField.value = '';
+      attempt = null;
+    }
+    coordinatorThread = target;
+    taskField.required = !target;
+    taskField.placeholder = target ? 'Leave blank to use the discussion in this chat' : '';
     for (const id of providerInfo.keys()) if (!availableProvider(id)) providerInfo.delete(id);
     readingFiles = null;
     attachmentNotice = '';
@@ -777,16 +796,17 @@ export function activateLauncher(api) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (pending || submit.disabled) return;
-    if (workspace !== localWorkspace()) {
-      status = 'The project changed. Reopen the launcher.';
+    if (workspace !== localWorkspace() || (coordinatorThread && coordinatorThread !== activeCoordinator())) {
+      status = 'The launch destination changed. Reopen the launcher.';
       updateSummary();
       return;
     }
     const config = configuration();
-    const plan = { ...config, description: taskField.value, subfeatures: pieces };
+    const description = taskField.value.trim() || (coordinatorThread ? contextualTask : '');
+    const plan = { ...config, description, subfeatures: pieces };
     const libraryRevision = library.revision;
     try { checkedCrewPlan(plan, library); } catch (error) { status = error.message; updateSummary(); return; }
-    const key = JSON.stringify([workspace, libraryRevision, plan, attachments.map(({ id }) => id)]);
+    const key = JSON.stringify([workspace, coordinatorThread, libraryRevision, plan, attachments.map(({ id }) => id)]);
     if (attempt?.key !== key) attempt = { key, requestId: crypto.randomUUID() };
     pending = true;
     body.inert = true;
@@ -795,15 +815,19 @@ export function activateLauncher(api) {
     try {
       if (!attempt.thread) {
         const files = await uploadAttachments(attempt.requestId);
-        status = 'Naming and opening crew thread…';
+        status = coordinatorThread ? 'Starting Crew in this chat…' : 'Naming and opening crew thread…';
         updateSummary();
-        const result = await api.backend.invoke('launch', { workspace, plan, libraryRevision, attachments: files, requestId: attempt.requestId });
+        const result = await api.backend.invoke('launch', {
+          workspace, plan, libraryRevision, attachments: files, requestId: attempt.requestId,
+          ...(coordinatorThread ? { coordinatorThread } : {}),
+        });
         attempt.thread = result.thread;
         attempt.name = result.name;
       }
-      await api.navigate.openThread(attempt.thread);
+      if (!coordinatorThread || activeCoordinator() !== attempt.thread) await api.navigate.openThread(attempt.thread);
       setStored(lastRunKey, config);
       workspace = undefined;
+      coordinatorThread = undefined;
       attempt = null;
       catalogRequest = null;
       dialog.close();

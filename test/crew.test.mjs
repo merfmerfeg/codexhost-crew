@@ -370,3 +370,85 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await rm(target, { recursive: true, force: true });
   }
 });
+
+for (const scenario of ['queued', 'unconfirmed delivery', 'mailbox full']) test('launch in an existing chat handles ' + scenario, async () => {
+  const temp = await realpath(os.tmpdir());
+  const directory = await mkdtemp(path.join(temp, 'crew-launch-test-'));
+  const dataDir = path.join(directory, 'host-extension-data', 'big-feature-panel');
+  const workspace = path.join(directory, 'project');
+  const handlers = new Map();
+  const thread = 'current-chat';
+  const requestId = 'c9a982ae-82fb-463e-ad4d-fc41dc063927';
+  const secondId = 'fab20f14-350c-45e9-b58f-8f8105f3c66c';
+  const chatTitle = 'Discuss document previews';
+  const recordPath = path.join(dataDir, 'crew-launches', requestId, 'launch.json');
+  const request = { coordinatorThread: thread, workspace, requestId, plan: draft('bug') };
+  let sends = 0;
+  let helper;
+  const stdout = (value) => ({ stdout: JSON.stringify(value) });
+
+  try {
+    await mkdir(workspace);
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, 'host-cli.json'), JSON.stringify({ executable: 'fixture-host' }));
+    activate({ dataDir, extensionDir, handle: (name, handler) => handlers.set(name, handler) }, async (executable, args) => {
+      assert.equal(executable, 'fixture-host');
+      if (args[0] === 'harness') {
+        if (args[1] === 'list') return stdout({ harnesses: ['codex'] });
+        return stdout({ status: 'ready', defaultModel: selection.model,
+          models: [{ id: selection.model, thinking: ['high'] }] });
+      }
+      if (args[1] === 'read') {
+        return stdout({ threadId: args[2], cwd: args[2] === 'another-project' ? directory : workspace,
+          title: chatTitle, status: 'running' });
+      }
+      const file = args[4];
+      assert.deepEqual(args, ['thread', 'send', thread, '--message-file', file, '--mailbox', 'true', '--format', 'json']);
+      sends += 1;
+      const record = JSON.parse(await readFile(recordPath, 'utf8'));
+      assert.equal(record.coordinatorThread, thread);
+      assert.equal(record.thread, undefined);
+      const prompt = await readFile(file, 'utf8');
+      assert.match(prompt, /Use its earlier discussion to recover the task scope/);
+      assert.match(prompt, /wait for my confirmation in this thread/);
+      const claim = prompt.split('\n').find((line) => line.includes(' claim --launch '));
+      [, helper] = [...claim.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+      if (scenario === 'unconfirmed delivery') throw new Error('The Host accepted the message, but the receipt was lost.');
+      if (scenario === 'mailbox full' && sends === 1) {
+        throw Object.assign(new Error('The Host rejected the message.'), {
+          stderr: JSON.stringify({ error: { code: 'MAILBOX_FULL' } }),
+        });
+      }
+      return stdout({ delivery: 'mailbox', threadId: thread });
+    });
+    const launch = handlers.get('launch');
+    const claimAs = (id) => execute(process.execPath, [helper, 'claim', '--data-dir', dataDir, '--launch', requestId], {
+      cwd: workspace, windowsHide: true, env: { ...process.env, CODEXHOST_THREAD_ID: id },
+    });
+    await assert.rejects(launch({ ...request, coordinatorThread: 'another-project' }), /different project/);
+    const expected = { thread, name: chatTitle };
+    const expectedSends = scenario === 'mailbox full' ? 2 : 1;
+    if (scenario === 'unconfirmed delivery') {
+      await assert.rejects(launch(request), /did not confirm delivery/);
+      await assert.rejects(launch(request), /delivery is pending or unconfirmed/);
+    } else {
+      if (scenario === 'mailbox full') await assert.rejects(launch(request), /mailbox is full/);
+      assert.deepEqual(await Promise.all([launch(request), launch(request)]), [expected, expected]);
+    }
+    await assert.rejects(launch({ ...request, requestId: secondId }), /already pending in this chat/);
+    assert.equal(sends, expectedSends);
+    await assert.rejects(claimAs('wrong-chat'), /belongs to another thread/);
+    const claimed = JSON.parse((await claimAs(thread)).stdout);
+    assert.equal(claimed.existingCoordinator, true);
+    assert.equal(claimed.title, chatTitle);
+    assert.deepEqual(await launch(request), expected);
+    assert.deepEqual(await launch(request), expected);
+    await assert.rejects(launch({ ...request, requestId: secondId }), /already has a Crew run/);
+    assert.equal(sends, expectedSends);
+  } finally {
+    const target = await realpath(directory);
+    assert.equal(path.dirname(target), temp);
+    assert.match(path.basename(target), /^crew-launch-test-/);
+    await rm(target, { recursive: true, force: true });
+  }
+});
