@@ -18,7 +18,7 @@ const button = (className, action, content, attributes = '') =>
 const check = (action, id, checked, name, disabled = false) => '<input type="checkbox" class="cc-check" data-do="' + action + '" data-id="' + id
   + '" aria-label="' + html(name) + '"' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '>';
 
-export function activateLauncher(api) {
+export function activateLauncher(api, afterLaunch) {
   const dialog = document.createElement('dialog');
   dialog.className = 'crew-dialog crew-surface';
   dialog.setAttribute('aria-labelledby', 'crew-launch-title');
@@ -825,6 +825,7 @@ export function activateLauncher(api) {
         attempt.name = result.name;
       }
       if (!coordinatorThread || activeCoordinator() !== attempt.thread) await api.navigate.openThread(attempt.thread);
+      afterLaunch?.(attempt.thread);
       setStored(lastRunKey, config);
       workspace = undefined;
       coordinatorThread = undefined;

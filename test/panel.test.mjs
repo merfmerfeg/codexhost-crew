@@ -5,6 +5,86 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkedChoices, parseJournal, progressSnapshot, progressView, readProgress, roles, selectedChoices, threadId, writeJson } from '../state.mjs';
 
+import { activate as activateWeb } from '../web.mjs';
+
+test('Crew opens only for the active coordinator and respects a closed tab on later visits', async () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  } });
+  const delayed = Promise.withResolvers();
+  const requested = [];
+  const opened = [];
+  let session = { id: 'crew-finished' };
+  let listener;
+  let available = true;
+  const api = {
+    signal: new AbortController().signal,
+    assets: { url: (name) => name },
+    session: { getActive: () => session, onChange(callback) {
+      listener = callback;
+      return () => { listener = undefined; };
+    } },
+    rightSidebar: {
+      registerTab: () => () => {},
+      openTab(id) {
+        assert.equal(id, 'crew');
+        if (!available) return false;
+        opened.push(session.id);
+        return true;
+      },
+    },
+    backend: { async invoke(method, { thread }) {
+      assert.equal(method, 'hasRun');
+      requested.push(thread);
+      return thread === 'crew-delayed' ? delayed.promise : thread.startsWith('crew-');
+    } },
+  };
+  const select = (next) => { session = next; listener?.(session); };
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  let stop;
+  try {
+    stop = activateWeb(api);
+    await flush();
+    assert.deepEqual(opened, ['crew-finished']);
+    select({ id: 'crew-delayed' });
+    select({ id: 'normal-chat' });
+    delayed.resolve(true);
+    await flush();
+    assert.deepEqual(opened, ['crew-finished']);
+    assert.deepEqual(requested, ['crew-finished', 'crew-delayed', 'normal-chat']);
+
+    // Simulate the user having closed the native tab. No second open is sent on re-entry.
+    select({ id: 'crew-finished' });
+    select({ id: 'crew-remote', isRemote: true });
+    select({ id: 'crew-blank', isBlank: true });
+    await flush();
+    assert.deepEqual(opened, ['crew-finished']);
+    assert.deepEqual(requested, ['crew-finished', 'crew-delayed', 'normal-chat']);
+
+    available = false;
+    select({ id: 'crew-delayed' });
+    await flush();
+    available = true;
+    select({ id: 'crew-delayed', running: true });
+    await flush();
+    assert.deepEqual(opened, ['crew-finished', 'crew-delayed']);
+
+    stop();
+    select({ id: 'crew-finished' });
+    stop = activateWeb(api);
+    await flush();
+    assert.deepEqual(opened, ['crew-finished', 'crew-delayed']);
+    assert.equal(requested.filter((thread) => thread === 'crew-finished').length, 1);
+  } finally {
+    stop?.();
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+    else delete globalThis.localStorage;
+  }
+});
+
 test('a stage can be reopened without discarding completed later checks', () => {
   const progress = parseJournal('Текущий этап: 3. Правки, круг 2\nЗавершённые этапы: 0, 1, 2, 3, 4\nЖдём: разработчика');
   assert.deepEqual(progress, { current: 3, completed: [0, 1, 2, 4], finished: false, detail: 'Правки, круг 2', waiting: 'разработчика' });

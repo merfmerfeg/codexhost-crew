@@ -95,9 +95,14 @@ for (const parallel of [false, true]) {
       assert.match(surface.innerHTML, /2 running/);
       assert.equal((surface.innerHTML.match(/cc-group-open/g) ?? []).length, 2);
       await report(2, { kind: 'waiting', step: '2/development', waiting: 'Confirm the service version', completed: [] });
-      renderCrewPanel(surface, await panel(), {}, { mode: 'rail' });
+      const waitingView = await panel();
+      renderCrewPanel(surface, waitingView, {}, { mode: 'rail' });
       assert.match(surface.innerHTML, /1 running · 1 waiting/);
       assert.match(surface.innerHTML, /Confirm the service version/);
+      renderCrewPanel(surface, waitingView, {}, { mode: 'sidebar' });
+      assert.match(surface.innerHTML, /Confirm the service version/);
+      assert.match(surface.innerHTML, /data-cc-action="menu"/);
+      assert.doesNotMatch(surface.innerHTML, /cc-strip|data-cc-action="collapse"/);
     } else {
       await assert.rejects(dispatch(2), /Earlier subfeatures/);
       await dispatch(1);

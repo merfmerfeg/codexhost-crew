@@ -172,6 +172,9 @@ export function renderCrewPanel(root, view, api, layout) {
   if (mode === 'rail') {
     root.innerHTML = '<header class="cc-panel-header"><div>' + marker + '<p>' + html(view.title) + '</p></div>'
       + action('collapse', 'strip', 'Collapse to strip') + menu + '</header>' + contents;
+  } else if (mode === 'sidebar') {
+    root.innerHTML = '<header class="cc-panel-header"><div><p>' + html(view.title) + '</p></div>'
+      + menu + '</header>' + contents;
   } else if (opened) {
     root.innerHTML = '<div class="cc-strip"><header class="cc-panel-header"><div>' + marker + '<p>' + html(view.title) + '</p></div>'
       + menu + action('toggle', 'up', 'Collapse') + '</header></div><section class="cc-sheet">' + contents + '</section>';

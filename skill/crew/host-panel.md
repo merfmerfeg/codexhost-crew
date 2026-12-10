@@ -19,3 +19,11 @@ Use `kind: "waiting"` with `waiting` for questions to the user. For a proposed s
 When returning to implementation, set the active remediation step key, the new round, and `rework` with the previous step's key in `from` and a short `reason`. Clear `rework` when the new check starts. Preserve independent completed steps, and reopen the checks affected by the change.
 
 For a terminal snapshot use `kind: "done"` or `"stopped"`, `completed`, and `summary`. Optionally pass `facts` as objects with `label` and `value`. Completing Acceptance requires the user's recorded decision. Use `note` for an informative transition in the run's history.
+
+## Assigning work to executors
+
+Use `launch-executor --stage <stage> --task <task>` for a new assignment, the next stage assigned to the same role, or rework. The helper reuses the role's chat and runs the harness's `/compact` before sending the assignment. A fresh thread receives its saved prompts and first task immediately. When you only need to add context or clarify the current assignment, send a regular `codexhost thread send` message, or use the Host's answer command for a pending question. Those actions do not run compaction.
+
+A successful dispatch returns a started turn and the Host watch state. On a reused chat it also returns `compaction`. A `busy` or `uncertain` result with no started turn means the assignment is pending. If the executor is active, watch its thread and retry the same assignment once the current operation settles. For an uncertain compaction, read the thread first. Repeating the assignment reconciles the saved compaction before sending anything. A settled or unsupported compaction is reported with the assignment. When it did not complete, note the outcome without claiming success.
+
+The helper verifies the registered executor's parent, workspace and harness against the Host delegation listing. A compaction record is bound to the latest conversation turn, including intervening informational messages. An exact retry of the first launch still returns the saved receipt without another dispatch. Native Codex replies to `/compact` without a turn ID, so the helper checks its history for the new standalone checkpoint.

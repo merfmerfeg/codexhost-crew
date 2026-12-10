@@ -13,7 +13,7 @@ import { checkedChoices, crewLaunchDirectory, featureFiles, readProgress, readJs
 const run = promisify(execFile);
 const titleTimeout = 7_000;
 const coordinatorSources = [
-  'crew-model.mjs', 'crew-titles.mjs', 'crew-subfeatures.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
+  'crew-model.mjs', 'crew-host.mjs', 'crew-titles.mjs', 'crew-compact.mjs', 'crew-cli.mjs', 'crew-executors.mjs', 'crew-subfeatures.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
   'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md',
 ];
 
@@ -460,6 +460,8 @@ export function activate(ctx, execute = run) {
       if (uploads.get(requestId) === upload) uploads.delete(requestId);
     }
   });
+
+  ctx.handle('hasRun', async ({ thread }) => Boolean(await readJson(featureFiles(ctx.dataDir, thread).feature)));
 
   ctx.handle('panel', async ({ thread, crew }) => {
     const files = featureFiles(ctx.dataDir, thread);

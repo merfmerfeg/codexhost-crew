@@ -14,7 +14,7 @@ Both editors open in the launch dialog and preserve its draft. New stages start 
 
 Crew stores the role and stage library and saved presets in `crew-library.json` under the extension's local data directory. Older browser presets migrate when the launcher opens. The run takes a copy of its roles, prompts, stage order, and assignments at launch. Edits to the library apply to later runs.
 
-In 1.1.4, saved built-in prompts that still match the previous defaults take the new wording. Edited and deliberately empty prompts keep their saved text. The coordinator gives each executor its role instructions first, then the assignment for the selected stage. The coordinator uses the Acceptance prompt to present the result for the user's decision.
+In 1.1.4, saved built-in prompts that still match the previous defaults take the new wording. Edited and deliberately empty prompts keep their saved text. A new executor thread receives its saved role and initial stage prompts followed by the assignment. The coordinator helper sends the assignment body on later turns, including after compaction. Subfeature coordinators follow the same prompt order when launching directly through the Host CLI. The coordinator uses the Acceptance prompt to present the result for the user's decision.
 
 ## Launch and storage
 
@@ -28,7 +28,13 @@ The backend keeps a copy of the packaged instructions and helper in the extensio
 
 ## Progress
 
+In CodexHost with native right sidebar tabs, **Crew** opens after a successful launch or on the first visit to a coordinator chat with a saved run. This includes finished runs. CodexHost restores the sidebar layout per chat on later visits, including closing the Crew tab or collapsing the sidebar. Use **Crew** in the right sidebar toolbar to reopen the tab. The tab follows its own coordinator chat and uses the Host's sidebar sizing controls. CodexHost shows its floating **Changes** summary when the right sidebar is collapsed. Older Host versions use Crew's panel beside the chat or its compact strip.
+
 In a coordinated split the main thread's panel lists each subfeature with its status, current stage, review round and any outstanding question. Each coordinator writes its own progress under `crew-state/<run-id>/` beside the parent journal. The parent helper reads these records together. Runs saved before 1.2 keep their original progress format and stage assignments. See [subfeature coordination](../skill/crew/subfeatures.md) for the dispatch and reporting commands.
+
+The helper compacts an existing executor session before sending a new assignment. It starts a fresh executor without compaction. Informational messages sent with the Host CLI leave compaction for the next assignment. The helper uses the newest settled conversation turn, including earlier informational messages. It skips standalone compactions when choosing that boundary.
+
+Executor registrations and compaction records live under `crew-state/<run-id>/`, with a separate scope for each subfeature. The helper verifies the recorded parent, workspace and harness against the Host delegation listing. Before submitting a native Codex command it checks that the snapshot still shows the same history and an idle thread. CodexHost 0.42.0 has no atomic expected-turn check for that command. Native compaction completion is inferred from the first new standalone checkpoint after the recorded history anchor. External harnesses expose a command turn for direct reconciliation. A busy executor or an unresolved compaction defers the assignment.
 
 The coordinator requests a one-time Host notification when it assigns work to a role or sends a follow-up. While the role works, the stage stays active and the coordinator can end its turn. The Host wakes the coordinator when the role stops or needs input. The coordinator reads the role's thread before recording a verdict or moving on.
 

@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
+import { hostCommand } from '../crew-cli.mjs';
 import { approveWaves, partContext, preparePart, registerPart, reportPart, rootProgress, subfeatureState } from '../crew-subfeatures.mjs';
+import { compactExecutor } from '../crew-compact.mjs';
+import { launchExecutor } from '../crew-executors.mjs';
 import { crewRoleTaskNames, crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
 import { refineCrewTitle, startsCrewDevelopment } from '../crew-titles.mjs';
 import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, threadId, writeJson } from '../state.mjs';
@@ -14,22 +16,16 @@ function claimedCrew(feature) {
   return { prepared: true, started: Boolean(feature.journal), ...feature, roleTaskNames: crewRoleTaskNames(feature.crew) };
 }
 
-async function hostCommand(dataDir, workspace, args) {
-  const config = await readJson(path.join(dataDir, 'host-cli.json'));
-  const executable = process.env.CODEXHOST_CLI_PATH || config?.executable || 'codexhost';
-  const { stdout } = await promisify(execFile)(executable, args, { cwd: workspace, windowsHide: true, timeout: 45000 });
-  return JSON.parse(stdout);
-}
-
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     thread: { type: 'string' }, subfeature: { type: 'string' }, assignment: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
-    workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
+    boundary: { type: 'string' }, workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
+    stage: { type: 'string' }, task: { type: 'string' },
     'data-json': { type: 'string' }, 'data-file': { type: 'string' }, 'data-dir': { type: 'string' }, launch: { type: 'string' },
   } });
   const [command] = positionals;
-  if (positionals.length !== 1 || !['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress'].includes(command)) {
-    throw new Error('Choose prepare, claim, read, bind, split, progress, schedule, dispatch, part-read or part-progress.');
+  if (positionals.length !== 1 || !['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress', 'compact', 'launch-executor'].includes(command)) {
+    throw new Error('Choose prepare, claim, read, bind, split, progress, schedule, dispatch, part-read, part-progress, compact or launch-executor.');
   }
   const hostDir = process.env.CODEXHOST_DATA_DIR || path.join(os.homedir(), '.codexhost');
   const dataDir = values['data-dir'] ?? path.join(hostDir, 'host-extension-data', extensionId);
@@ -38,6 +34,43 @@ async function main() {
   const files = featureFiles(dataDir, thread);
   const before = await readJson(files.feature);
   const roleOverrides = values['roles-json'] ? checkedChoices(JSON.parse(values['roles-json'])) : null;
+
+  if (command === 'compact') {
+    // The feature file belongs to the coordinator that runs the helper; the
+    // executor is the target, not the owner of the run.
+    if (!values.thread) throw new Error('Specify the executor thread to compact.');
+    const bound = await readJson(featureFiles(dataDir, caller).feature);
+    if (!bound?.journal) throw new Error('Bind the run before compacting an executor.');
+    return compactExecutor(bound, values.thread, values.boundary, dataDir, caller);
+  }
+
+  if (command === 'launch-executor') {
+    // Crew-owned dispatch: start or follow up the role thread for the selected stage through
+    // the Host CLI, capture the full receipt (with the started turn), and record it. The
+    // stage-to-role pair and the selected harness come from the saved run plan; the
+    // coordinator supplies only the stage and the task. A free-form receipt cannot authorize
+    // an assignment because the receipt is captured here, not provided by the caller.
+    if (!values.stage) throw new Error('Specify the stage for this assignment.');
+    if (!values.task) throw new Error('Specify the task for this assignment.');
+    const parent = threadId(caller);
+    let bound = values.subfeature === undefined ? await readJson(featureFiles(dataDir, parent).feature) : before;
+    if (!bound?.journal) throw new Error('Bind the run before launching an executor.');
+    if (values.subfeature !== undefined) {
+      if (!values.thread) throw new Error('Specify the main coordinator with --thread for a subfeature assignment.');
+      const index = Number(values.subfeature);
+      const part = await partContext(bound, index, parent);
+      bound = { ...bound, subfeatureIndex: index, workspace: part.workspace,
+        crew: { ...bound.crew, stages: part.stages.map((stage) => ({ ...stage, id: stage.key })) } };
+    } else if (values.stage === '_schedule' && bound.crew?.parallel) {
+      bound = { ...bound, crew: { ...bound.crew, stages: [
+        ...bound.crew.stages, { id: '_schedule', role: 'architect' },
+      ] } };
+    }
+    return launchExecutor(bound, {
+      stage: values.stage, task: values.task, parent, dataDir, workspace: values.workspace ?? bound.workspace,
+      prepareAssignment: (id, send) => compactExecutor(bound, id, undefined, dataDir, parent, undefined, { afterCompaction: send }),
+    });
+  }
 
   if (command === 'claim') {
     const directory = crewLaunchDirectory(dataDir, values.launch);

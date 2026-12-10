@@ -314,6 +314,9 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await chunk(0);
     await chunk(crewAttachmentChunk);
     await assert.rejects(launch({ ...request, plan: draft('bug') }), /editing the plan/);
+    const hasRun = handlers.get('hasRun');
+    assert.equal(await hasRun({ thread: 'unrelated-thread' }), false);
+    assert.equal(await hasRun({ thread: 'fixture-coordinator' }), true);
     const panel = handlers.get('panel');
     const current = await panel({ thread: 'fixture-coordinator', crew: true });
     assert.equal(current.progress.step, 'confirm');

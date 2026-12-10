@@ -754,6 +754,23 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   container-type: inline-size;
 }
 .crew-progress[data-crew-layout='strip'] { border: 0; }
+.cc-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.cc-workspace > .crew-progress {
+  flex: 1;
+  border: 0;
+}
+.cc-workspace-empty {
+  margin: 16px;
+  color: var(--cx-page-text-muted, currentColor);
+  font-size: 14px;
+}
+.cc-workspace-empty:not(:only-child) { display: none; }
 .cc-panel-header {
   position: relative;
   display: flex;

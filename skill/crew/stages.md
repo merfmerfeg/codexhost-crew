@@ -1,6 +1,8 @@
 # Stages and roles
 
-Start each delegation request with the assigned role's saved `crew.roles[].prompt` verbatim, then the selected stage's saved `crew.stages[].prompt` verbatim. Match the role by the stage's assigned role ID. Skip empty prompts. Follow these prompts with the confirmed task, plan, prior results, and relevant inputs. Include the exact stage and subfeature, applicable project rules, output path, and verification expected. Use the same order for follow-up requests to a role. A role returns a concise verdict and a report path to the coordinator. The coordinator handles user questions and handoffs.
+Match each stage to its assigned role. Send the full saved role prompt and initial stage prompt once per executor thread, in that order and verbatim. Skip blank prompts. With `launch-executor`, pass the assignment body in `--task` and the helper adds the prompts at thread creation. Use the same helper for roles in [subfeatures](subfeatures.md#subfeature-coordinator).
+
+For an existing thread, send the current task and relevant changes. Use the saved stage prompt as a reference for the assignment's goal, output and verification. Include applicable project rules, the revision, relevant findings and report paths. The helper compacts the existing chat before sending the next assignment. Restate essential instructions and decisions the executor needs to resume. For an informational message about an assignment already underway, use a regular Host message. A role returns a concise verdict and a report path to the coordinator. The coordinator handles user questions and handoffs.
 
 When the plan includes the stage with ID `acceptance`, run it once at the end. Use its saved prompt to prepare the acceptance checklist and ask the user for their decision in chat.
 
