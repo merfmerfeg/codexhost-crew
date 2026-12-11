@@ -21,6 +21,7 @@ async function main() {
     thread: { type: 'string' }, subfeature: { type: 'string' }, assignment: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
     boundary: { type: 'string' }, workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
     stage: { type: 'string' }, task: { type: 'string' },
+    'short-base-prompt': { type: 'boolean' }, // Older launch instructions may still pass this flag.
     'data-json': { type: 'string' }, 'data-file': { type: 'string' }, 'data-dir': { type: 'string' }, launch: { type: 'string' },
   } });
   const [command] = positionals;

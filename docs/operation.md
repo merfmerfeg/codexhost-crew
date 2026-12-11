@@ -12,6 +12,8 @@ In the Web **Plugins** workspace or Desktop **Settings → Plugins**, choose **I
 
 The ZIP bundles the coordinator instructions and helper. When testing more than one Host on a machine, use separate data directories and a different `CODEXHOST_EXTERNAL_CLIENT_PORT` for each instance.
 
+Crew 1.5.0 requires a CodexHost build and harness that support `--base-instructions-file` for new executor chats. Check the CLI with `codexhost delegate start --help`. The standard CodexHost 0.42.0 release lacks this option. Install the 1.5.0 preview ZIP on a compatible Host and start a new run to use the updated helper.
+
 ## Verify
 
 With Node.js 24, run `npm test`, `node --check desktop.js`, and `node --check backend.mjs` from the repository root. On Windows, `pwsh -File ./tools/install.ps1 -BuildOnly` builds `dist/crew.zip`. The installer can also import the ZIP through the local `codexhost console`. ZIP import and model discovery were verified in CodexHost Web 0.34.0 on Windows.
@@ -29,7 +31,7 @@ See the [coordinator guide](../skill/crew/host-panel.md) for shared progress and
 
 1. Bump the version in `manifest.json` whenever the release ZIP changes. Build from the commit you plan to tag.
 2. Create a public GitHub Release whose tag matches the manifest version. Use the [release notes](release-notes.md). Upload `crew.zip` and the icon and screenshots from `assets/` as separate assets. The image names and bytes should match those inside the ZIP.
-3. Verify that the released version appears in the [CodexHost catalog](https://github.com/BytePioneer-AI/codexhost-extensions-registry/blob/main/catalog.v2.json). The registry checks GitHub Releases for updates to the existing Crew listing.
+3. For a stable release, verify that the version appears in the [CodexHost catalog](https://github.com/BytePioneer-AI/codexhost-extensions-registry/blob/main/catalog.v2.json). The registry tracks stable GitHub Releases. Preview ZIPs are available from GitHub Releases for manual installation.
 
 The backend invokes `codexhost harness list`, `codexhost harness inspect`, and `codexhost delegate start` with argument arrays. For an existing coordinator chat it uses `codexhost thread read` to verify the workspace and `codexhost thread send --mailbox true` to deliver the plan. A separate coordinator chat uses `codex exec` for the provisional title. The helper reuses recorded executor chats. A second assignment requests compaction and waits for the result before sending the task. The normal Host message path is used for informational updates. Verify a first launch, an informational message, and a second assignment in the same chat. Cover Codex's standalone checkpoint and an external adapter's explicit command turn, plus a busy thread that must not accept a new assignment. The archive bundles the executor, compaction and Host client modules. Attachments stay in the local Crew data directory.
 

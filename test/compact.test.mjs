@@ -57,8 +57,10 @@ const arg = (name) => options[name] === true ? undefined : options[name];
 
 function record() {
   const taskFile = arg('--task-file');
+  const basePromptFile = arg('--base-instructions-file');
+  const baseInstructions = basePromptFile ? readFileSync(basePromptFile, 'utf8') : undefined;
   const task = taskFile ? readFileSync(taskFile, 'utf8').replace(/\\r?\\n$/, '') : arg('--task');
-  if (process.env.FAKE_CLI_CALLS_FILE) appendFileSync(process.env.FAKE_CLI_CALLS_FILE, JSON.stringify({ command, sub, args, task }) + '\\n');
+  if (process.env.FAKE_CLI_CALLS_FILE) appendFileSync(process.env.FAKE_CLI_CALLS_FILE, JSON.stringify({ command, sub, args, task, baseInstructions }) + '\\n');
 }
 
 function fail(message) {
@@ -75,7 +77,7 @@ function watchState(stateName, threadId) {
 }
 
 if (command === 'delegate' && sub === 'start') {
-  const allowed = ['--host', '--harness', '--role', '--task', '--task-file', '--task-name', '--cwd', '--worktree', '--base', '--model', '--thinking', '--parent-thread', '--request-id', '--watch', '--watch-timeout-ms', '--ref', '--format'];
+  const allowed = ['--host', '--harness', '--role', '--task', '--task-file', '--base-instructions-file', '--task-name', '--cwd', '--worktree', '--base', '--model', '--thinking', '--parent-thread', '--request-id', '--watch', '--watch-timeout-ms', '--ref', '--format'];
   for (const option of Object.keys(options)) if (!allowed.includes(option)) fail('Unknown option ' + JSON.stringify(option));
   if (positionals.length > 0) fail('delegate start accepts no positional arguments');
   if (!arg('--harness') && !arg('--role')) fail('--harness or --role, and either --task or --task-file, are required');
@@ -1412,7 +1414,7 @@ test('the packaged helper launches, follows up and compacts end to end', async (
     // The Host watch object and status are returned with the started receipt.
     assert.equal(launchedResult.status, 'running');
     assert.equal(launchedResult.watch?.state, 'watching');
-    const retry = await execute(process.execPath, launchArgs, { env });
+    const retry = await execute(process.execPath, [...launchArgs, '--short-base-prompt'], { env });
     assert.deepEqual(JSON.parse(String(retry.stdout)), launchedResult);
     assert.equal(executeCalls(fixture.host).length, 0);
     // An ordinary Host message adds context, without invoking the assignment helper.
@@ -1449,6 +1451,7 @@ test('the packaged helper launches, follows up and compacts end to end', async (
     const sends = calls.filter(({ command, sub }) => command === 'thread' && sub === 'send');
     assert.equal(starts.length, 1);
     assert.equal(starts[0].task, [rolePrompt, stagePrompt, task].join('\n\n'));
+    assert.match(starts[0].baseInstructions, /^Work within the scope of your assignment,/);
     assert.deepEqual(sends.map(({ args }) => args[args.indexOf('--message') + 1]), [note, 'follow up', cleanupTask]);
   } finally {
     await fixture.close();
@@ -1526,7 +1529,10 @@ test('subfeature assignments compact the Codex executor and skip empty history',
     assert.equal(next.turnId, 'turn-3');
     assert.equal(next.compaction.status, 'completed');
     assert.equal(next.compaction.boundary, 'turn-2');
-    const sends = (await readCalls(fixture)).filter(({ command, sub }) => command === 'thread' && sub === 'send');
+    const calls = await readCalls(fixture);
+    const start = calls.find(({ command, sub }) => command === 'delegate' && sub === 'start');
+    assert.match(start.baseInstructions, /^Work within the scope of your assignment,/);
+    const sends = calls.filter(({ command, sub }) => command === 'thread' && sub === 'send');
     assert.equal(sends.length, 2);
     assert.equal(executeCalls(fixture.host).length, 1);
     const record = await readJson(path.join(directory, 'executors', 'executor-thread.json'));
@@ -1614,6 +1620,23 @@ test('thread send uses the positional thread id, and the old --thread form is re
   }
 });
 
+test('launch-executor submits the short base prompt once, separate from assignments', async () => {
+  const fixture = await createFixture({ owner: 'external', harnessId: 'opencode', commandItems: true, completeAfterMs: 40, settleStatus: 'completed', parent: 'coordinator-thread',
+    featureOverrides: { crew: launchCrew() } });
+  try {
+    const input = { stage: 'development', parent: 'coordinator-thread', dataDir: fixture.dataDir, workspace: fixture.workspace };
+    await launchExecutor(fixture.feature, { ...input, task: 'first' });
+    await launchExecutor(fixture.feature, { ...input, task: 'second' });
+    const [start, send] = (await readCalls(fixture)).filter(({ command }) => command === 'delegate' || command === 'thread');
+    assert.equal(start.task, 'first');
+    assert.equal(start.baseInstructions, 'Work within the scope of your assignment, follow the project rules, verify the result, and return a report with evidence.');
+    assert.equal(send.sub, 'send');
+    assert.equal(send.baseInstructions, undefined);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('launch-executor passes the saved model, thinking, and workspace', async () => {
   const fixture = await createFixture({ owner: 'external', harnessId: 'opencode', commandItems: true, completeAfterMs: 40, settleStatus: 'completed', parent: 'coordinator-thread',
     featureOverrides: { crew: launchCrew() } });
@@ -1630,8 +1653,10 @@ test('launch-executor passes the saved model, thinking, and workspace', async ()
     const resolvedWorkspace = await realpath(fixture.workspace);
     const roleTaskName = (crewRoleTaskNames(fixture.feature.crew) ?? {}).developer;
     const taskFile = starts[0].args[starts[0].args.indexOf('--task-file') + 1];
+    const basePromptFile = starts[0].args[starts[0].args.indexOf('--base-instructions-file') + 1];
     assert.equal(starts[0].task, 'first');
     await assert.rejects(readFile(taskFile), { code: 'ENOENT' });
+    await assert.rejects(readFile(basePromptFile), { code: 'ENOENT' });
     assert.deepEqual(starts[0].args, [
       'delegate', 'start',
       '--harness', 'opencode',
@@ -1639,6 +1664,7 @@ test('launch-executor passes the saved model, thinking, and workspace', async ()
       '--cwd', resolvedWorkspace,
       '--task-name', roleTaskName,
       '--task-file', taskFile,
+      '--base-instructions-file', basePromptFile,
       '--model', 'gpt-5',
       '--thinking', 'none',
       '--request-id', 'crew-fixture-run-developer',

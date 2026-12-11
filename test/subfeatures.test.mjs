@@ -110,6 +110,7 @@ for (const parallel of [false, true]) {
     }
     const sent = JSON.parse((await readFile(path.join(workspaces[1], 'calls.jsonl'), 'utf8')).trim());
     assert.equal(sent[sent.indexOf('--parent-thread') + 1], 'root-fixture');
+    assert.equal(sent.includes('--base-instructions-file'), false);
     assert.equal(sent[sent.indexOf('--watch') + 1], 'true');
     assert.match(sent[sent.indexOf('--task') + 1], /part-read/);
     assert.deepEqual(await dispatch(1), { thread: 'child-1', resumed: true });

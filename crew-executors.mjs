@@ -6,6 +6,8 @@ import { hostCommand } from './crew-cli.mjs';
 import { crewRoleTaskNames } from './crew-model.mjs';
 import { readJson, threadId, writeJson } from './state.mjs';
 
+const SHORT_BASE_PROMPT = 'Work within the scope of your assignment, follow the project rules, verify the result, and return a report with evidence.';
+
 // Per-run executor registry. The coordinator records the role threads it launches so
 // compaction can verify positive membership against the Host and the saved run plan.
 function executorDir(feature) {
@@ -293,8 +295,10 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
 
   const directory = await mkdtemp(path.join(os.tmpdir(), 'crew-executor-'));
   const taskFile = path.join(directory, 'task.md');
+  const basePromptFile = path.join(directory, 'base-instructions.txt');
   try {
     await writeFile(taskFile, taskText, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    await writeFile(basePromptFile, SHORT_BASE_PROMPT, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
     const claimed = await claimLaunchReservation(feature, role, record);
     if (!claimed.created) {
       // A competing caller claimed the reservation between the read and the claim.
@@ -305,7 +309,7 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
     const roleTaskName = (crewRoleTaskNames(feature.crew) ?? {})[role];
     const receipt = await hostCommand(dataDir, resolvedWorkspace, [
       'delegate', 'start', '--harness', choice.harness.trim(), '--parent-thread', parent, '--cwd', resolvedWorkspace,
-      '--task-name', roleTaskName ?? '', '--task-file', taskFile,
+      '--task-name', roleTaskName ?? '', '--task-file', taskFile, '--base-instructions-file', basePromptFile,
       ...(typeof choice.model === 'string' && choice.model.trim() ? ['--model', choice.model.trim()] : []),
       ...(typeof choice.thinking === 'string' && choice.thinking.trim() ? ['--thinking', choice.thinking.trim()] : []),
       '--request-id', record.requestId,
@@ -318,6 +322,7 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
     return { threadId: receipt.threadId, resumed: false, turnId: receipt.turnId, status: receipt.status, watch: receipt.watch };
   } finally {
     await rm(taskFile, { force: true }).catch(() => {});
+    await rm(basePromptFile, { force: true }).catch(() => {});
     await rmdir(directory).catch(() => {});
   }
 }

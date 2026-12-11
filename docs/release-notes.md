@@ -1,3 +1,9 @@
+# Crew 1.5.0
+
+New executor chats automatically receive a short base prompt. Codex, Claude Code, and OpenCode v2 use it as their base prompt. Antigravity uses a short custom agent alongside its built-in instructions. Main and subfeature coordinators use their regular prompts.
+
+This preview requires a CodexHost build and harness that support `--base-instructions-file`. The standard CodexHost 0.42.0 release lacks this option. Run `codexhost delegate start --help` to check for the option, then import `crew.zip` on the compatible Host and start a new Crew run.
+
 # Crew 1.4.0
 
 - **Native right sidebar tab.** Crew opens after launch or on the first visit to a chat with a saved run, including finished runs. CodexHost remembers the sidebar layout per chat when you close the tab or collapse the sidebar.
