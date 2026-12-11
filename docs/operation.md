@@ -16,6 +16,7 @@ The ZIP bundles the coordinator instructions and helper. When testing more than 
 
 With Node.js 24, run `npm test`, `node --check desktop.js`, and `node --check backend.mjs` from the repository root. On Windows, `pwsh -File ./tools/install.ps1 -BuildOnly` builds `dist/crew.zip`. The installer can also import the ZIP through the local `codexhost console`. ZIP import and model discovery were verified in CodexHost Web 0.34.0 on Windows.
 
+- Switch CodexHost between Light, Dark, and System, then apply a custom palette. Check that the Crew entry buttons, launcher, pickers, editors, and progress indicators follow the Host colors without reloading.
 - Open **Crew** beside the composer and check that draft text and images appear. Select **Bug fix** and verify four stages and three roles. Open a stage picker and verify that each role icon and label fit on a single line.
 - Open **Crew** in an existing local chat and leave the task description blank. Verify that the coordinator uses that chat's discussion when proposing the plan and that the chat keeps its title. While the chat is busy, verify that the launch waits in its mailbox. Use **New crew** to verify a separate launch.
 - Select **Large feature** and add subfeatures. Check the three stage groups and the **Task**, **Stages**, and **Team** tabs on a narrow viewport.

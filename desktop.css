@@ -1,17 +1,16 @@
 .bf-root {
-  --bf-workspace: var(--color-token-bg-secondary, light-dark(#f1f1f1, #2b2b2b));
-  --bf-text: var(--color-token-text-primary, light-dark(#202020, #fff));
-  --bf-text-2: var(--color-token-text-secondary, light-dark(#4c4c4c, #c8c8c8));
-  --bf-text-3: var(--color-token-text-tertiary, light-dark(#626262, #a0a0a0));
+  --bf-workspace: var(--crew-workspace);
+  --bf-text: var(--crew-text);
+  --bf-text-2: var(--crew-text-2);
+  --bf-text-3: var(--crew-text-3);
   --bf-card: color-mix(in srgb, var(--bf-text) 4%, transparent);
-  --bf-divider: color-mix(in srgb, var(--bf-text) 13%, transparent);
+  --bf-divider: var(--crew-divider);
   --bf-field: color-mix(in srgb, var(--bf-text) 7%, transparent);
   --bf-field-hover: color-mix(in srgb, var(--bf-text) 11%, transparent);
-  --bf-accent: light-dark(#006496, #60cdff);
-  --bf-on-accent: light-dark(#fff, #111);
-  --bf-done: light-dark(#26751a, #6ccb5f);
-  --bf-warn: light-dark(#745900, #fce100);
-  --bf-error: light-dark(#a31c2a, #ff99a4);
+  --bf-accent: var(--crew-accent);
+  --bf-done: var(--crew-done);
+  --bf-warn: var(--crew-warn);
+  --bf-error: var(--crew-error);
   --bf-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --bf-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --bf-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
@@ -121,7 +120,7 @@
   font: 600 13px/1 var(--bf-font);
 }
 .bf-status-icon[data-state='current'] { border: 1px solid currentColor; border-radius: 50%; color: var(--bf-accent); }
-.bf-status-icon[data-state='done'] { color: var(--bf-on-accent); background: var(--bf-done); border-radius: 50%; }
+.bf-status-icon[data-state='done'] { color: var(--crew-on-status); background: var(--bf-done); border-radius: 50%; }
 .bf-status-icon:is([data-state='rework'], [data-state='waiting']) { color: var(--bf-warn); }
 .bf-status-icon:is([data-state='stopped'], [data-state='waiting']) { border: 1px solid currentColor; border-radius: 50%; }
 .bf-status-icon[data-state='stopped'] { color: var(--bf-error); }

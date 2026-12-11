@@ -1,3 +1,7 @@
+# Crew 1.4.1
+
+Crew follows CodexHost's light, dark, system, and custom color themes. The launcher, role and stage editors, and progress panel update when the Host theme changes.
+
 # Crew 1.4.0
 
 - **Native right sidebar tab.** Crew opens after launch or on the first visit to a chat with a saved run, including finished runs. CodexHost remembers the sidebar layout per chat when you close the tab or collapse the sidebar.

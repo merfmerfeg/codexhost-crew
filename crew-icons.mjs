@@ -76,12 +76,12 @@ export const crewRoleIcons = [
   { id: 'sparkle', label: 'Sparkle' },
 ];
 const states = {
-  done: '<circle cx="8" cy="8" r="7" fill="#6CCB5F"/><path d="m5 8.2 2 2 4-4.2" fill="none" stroke="#0B1F08" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  active: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#60CDFF" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="#60CDFF"/>',
-  queued: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#707070" stroke-width="1.5"/>',
-  rework: '<circle cx="8" cy="8" r="7" fill="#FCE100"/><path d="M11 11V9.5A2.5 2.5 0 0 0 8.5 7H5M7 4.8 4.8 7 7 9.2" fill="none" stroke="#2A2400" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
-  waiting: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#FCE100" stroke-width="1.5"/><path d="M8 4.8v4m0 2.4h.01" stroke="#FCE100" stroke-width="1.5" stroke-linecap="round"/>',
-  stopped: '<circle cx="8" cy="8" r="7" fill="#FF99A4"/><path d="M8 4.8v4m0 2.4h.01" stroke="#3B1419" stroke-width="1.5" stroke-linecap="round"/>',
+  done: '<circle cx="8" cy="8" r="7" fill="var(--crew-done)"/><path d="m5 8.2 2 2 4-4.2" fill="none" stroke="var(--crew-on-status)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  active: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-accent)" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="var(--crew-accent)"/>',
+  queued: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-text-3)" stroke-width="1.5"/>',
+  rework: '<circle cx="8" cy="8" r="7" fill="var(--crew-warn)"/><path d="M11 11V9.5A2.5 2.5 0 0 0 8.5 7H5M7 4.8 4.8 7 7 9.2" fill="none" stroke="var(--crew-on-status)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  waiting: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-warn)" stroke-width="1.5"/><path d="M8 4.8v4m0 2.4h.01" stroke="var(--crew-warn)" stroke-width="1.5" stroke-linecap="round"/>',
+  stopped: '<circle cx="8" cy="8" r="7" fill="var(--crew-error)"/><path d="M8 4.8v4m0 2.4h.01" fill="none" stroke="var(--crew-on-status)" stroke-width="1.5" stroke-linecap="round"/>',
 };
 
 export function crewIcon(name, size = 16) {

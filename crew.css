@@ -1,69 +1,58 @@
-/*
-  Crew — Codex Host. Токены тёмной темы Windows 11.
-  Все значения взяты из макетов в mockups/. Размеры в эффективных пикселях:
-  при масштабе 125–200% система умножает их сама.
-*/
+/* Inherit the active Web or Codex Desktop theme at each mount point. */
+:is(.crew-surface, .crew-entry, .bf-root) {
+  --crew-window: var(--dsw-alias-bg-base, var(--color-token-bg-primary, light-dark(#f4f4f4, #202020)));
+  --crew-workspace: var(--dsw-alias-bg-layer-1, var(--color-token-bg-secondary, light-dark(#fff, #272727)));
+  --crew-card: var(--dsw-alias-bg-layer-2, color-mix(in srgb, var(--crew-workspace) 96%, var(--crew-text)));
+  --crew-flyout: var(--dsw-alias-bg-overlay, var(--color-token-dropdown-background, var(--crew-card)));
+  --crew-stroke: var(--dsw-alias-border-l2, var(--color-token-border, color-mix(in srgb, var(--crew-text) 14%, transparent)));
+  --crew-divider: var(--dsw-alias-border-l1, color-mix(in srgb, var(--crew-text) 10%, transparent));
+  --crew-role-open: color-mix(in srgb, var(--crew-card) 96%, var(--crew-text));
+  --crew-row-hover: color-mix(in srgb, var(--crew-text) 5%, transparent);
+  --crew-item-hover: var(--color-token-list-hover-background, color-mix(in srgb, var(--crew-text) 9%, transparent));
+
+  --crew-text: var(--dsw-alias-label-primary, var(--color-token-text-primary, light-dark(#202020, #fff)));
+  --crew-text-2: var(--dsw-alias-label-secondary, var(--color-token-text-secondary, light-dark(#4c4c4c, #c8c8c8)));
+  --crew-text-3: var(--color-token-text-tertiary, color-mix(in srgb, var(--crew-text-2) 83%, var(--crew-workspace)));
+  --crew-text-disabled: color-mix(in srgb, var(--crew-text-2) 66%, var(--crew-workspace));
+
+  --crew-field: color-mix(in srgb, var(--crew-workspace) 91%, var(--crew-text));
+  --crew-field-hover: color-mix(in srgb, var(--crew-workspace) 86%, var(--crew-text));
+  --crew-field-open: color-mix(in srgb, var(--crew-workspace) 95%, var(--crew-text));
+  --crew-field-focus: var(--crew-window);
+  --crew-field-stroke: color-mix(in srgb, var(--crew-text) 25%, transparent);
+  --crew-field-stroke-bottom: color-mix(in srgb, var(--crew-text) 42%, transparent);
+  --crew-field-disabled: var(--crew-row-hover);
+
+  --crew-accent: var(--dsw-alias-brand-primary, var(--codex-theme-accent-color, light-dark(#006496, #60cdff)));
+  --crew-accent-hover: color-mix(in srgb, var(--crew-accent) 88%, var(--crew-workspace));
+  --crew-on-accent: var(--dsw-alias-label-primary-foreground, light-dark(#fff, #000));
+  --crew-accent-text: var(--color-token-text-link-foreground, color-mix(in srgb, var(--crew-accent) 50%, var(--crew-text)));
+  --crew-accent-tint: color-mix(in srgb, var(--crew-accent) 13%, transparent);
+
+  --crew-done: color-mix(in srgb, var(--dsw-alias-state-success-primary, light-dark(#26751a, #6ccb5f)) 62%, var(--crew-text));
+  --crew-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--color-token-editor-warning-foreground, light-dark(#856500, #fce100))) 62%, var(--crew-text));
+  --crew-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, var(--color-token-error-foreground, light-dark(#a31c2a, #ff99a4))) 62%, var(--crew-text));
+  --crew-warn-bg: color-mix(in srgb, var(--crew-warn) 10%, var(--crew-workspace));
+  --crew-on-status: light-dark(#fff, #111);
+
+  --crew-btn-secondary: color-mix(in srgb, var(--crew-text) 7%, transparent);
+  --crew-btn-disabled-bg: var(--crew-field);
+  --crew-btn-disabled-text: var(--crew-text-disabled);
+  --crew-launch-btn-bg: var(--crew-row-hover);
+  --crew-check-stroke: var(--crew-field-stroke-bottom);
+  --crew-check-disabled: var(--crew-field-stroke);
+  --crew-meter-off: var(--crew-field-stroke-bottom);
+  --crew-meter-on: var(--crew-text);
+  --crew-focus: 2px solid var(--crew-text);
+}
+
+@supports (color: contrast-color(white)) {
+  :is(.crew-surface, .crew-entry, .bf-root) {
+    --crew-on-accent: contrast-color(var(--crew-accent));
+  }
+}
+
 :is(.crew-surface, .crew-entry) {
-  color-scheme: dark;
-
-  /* Поверхности */
-  --crew-window: #202020;          /* слой окна, список тредов, подвал окна запуска */
-  --crew-workspace: #272727;       /* чат, панель Crew, окно запуска */
-  --crew-card: #2E2E2E;            /* карточка «Now», списки ролей и этапов */
-  --crew-role-open: #323232;       /* раскрытая роль */
-  --crew-row-hover: rgba(255, 255, 255, .03);
-  --crew-flyout: #2C2C2C;          /* выпадающие списки, подсказки */
-  --crew-stroke: #3A3A3A;
-  --crew-divider: #343434;
-
-  /* Поля: провайдер, модель, уровень, имя, описание, подфичи */
-  --crew-field: #363636;
-  --crew-field-hover: #3D3D3D;
-  --crew-field-open: #303030;
-  --crew-field-focus: #1F1F1F;     /* текстовое поле в фокусе, низ 2 px акцентом */
-  --crew-field-stroke: #484848;
-  --crew-field-stroke-bottom: #5A5A5A;
-  --crew-field-disabled: rgba(255, 255, 255, .04);
-  --crew-item-hover: rgba(255, 255, 255, .06);
-
-  /* Текст */
-  --crew-text: #FFFFFF;
-  --crew-text-2: #C8C8C8;
-  --crew-text-3: #A0A0A0;
-  --crew-text-disabled: #6E6E6E;
-
-  /* Акцент */
-  --crew-accent: #60CDFF;          /* флажок, переключатель, основная кнопка, значок Crew */
-  --crew-accent-hover: #57BBE8;
-  --crew-accent-pressed: #4EA7D0;
-  --crew-on-accent: #000000;
-  --crew-accent-text: #99EBFF;
-  --crew-accent-text-hover: #C4F3FF;
-  --crew-accent-tint: rgba(96, 205, 255, .13);   /* текущий этап */
-
-  /* Состояния — всегда вместе со значком */
-  --crew-done: #6CCB5F;
-  --crew-warn: #FCE100;            /* возврат на доработку, «ждём вас» */
-  --crew-warn-bg: #2F2D1C;
-  --crew-warn-text: #E8DD8A;
-  --crew-error: #FF99A4;
-
-  /* Кнопки */
-  --crew-btn-secondary: rgba(255, 255, 255, .06);
-  --crew-btn-secondary-stroke: rgba(255, 255, 255, .09);
-  --crew-btn-disabled-bg: #434343;
-  --crew-btn-disabled-text: #8A8A8A;
-  --crew-launch-btn-bg: rgba(255, 255, 255, .05);      /* кнопка «Crew» в поле ввода */
-  --crew-launch-btn-stroke: rgba(255, 255, 255, .08);
-
-  /* Флажок и переключатель */
-  --crew-check-stroke: rgba(255, 255, 255, .6);
-  --crew-check-disabled: rgba(255, 255, 255, .25);
-
-  /* Шкала уровня рассуждений */
-  --crew-meter-off: #575757;
-  --crew-meter-on: #FFFFFF;
-
   /* Шрифты */
   --crew-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --crew-font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -96,7 +85,6 @@
   --crew-role-tag-w: 84px;
   --crew-role-indent: 28px;
   --crew-role-editor-indent: 44px;   /* флажок 20 + 12 + 12 */
-  --crew-focus: 2px solid #FFFFFF;
 
   /* Панель Crew */
   --crew-panel-w: 360px;             /* от 320 до 480 */
@@ -125,7 +113,6 @@
   --crew-shadow-flyout: 0 8px 16px rgba(0, 0, 0, .36), 0 0 2px rgba(0, 0, 0, .3);
   --crew-shadow-sheet: 0 12px 24px rgba(0, 0, 0, .4);
   --crew-shadow-dialog: 0 32px 64px rgba(0, 0, 0, .56), 0 2px 21px rgba(0, 0, 0, .32);
-  --crew-scrim-sheet: rgba(0, 0, 0, .32);
   --crew-scrim-dialog: rgba(0, 0, 0, .4);
 }
 
@@ -174,7 +161,7 @@
   background: transparent;
   text-align: start;
 }
-.cc-new-crew:hover:not(:disabled) { background: rgba(255, 255, 255, .04); }
+.cc-new-crew:hover:not(:disabled) { background: var(--crew-row-hover); }
 .cc-new-crew span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .cc-new-crew small { font: var(--crew-type-caption); color: var(--crew-text-3); visibility: hidden; }
 .cc-new-crew:is(:hover, :focus-visible) small { visibility: visible; }
@@ -186,7 +173,7 @@
   height: 28px;
   gap: 8px;
   padding: 0 12px 0 10px;
-  border: 1px solid var(--crew-launch-btn-stroke);
+  border: 1px solid var(--crew-stroke);
   border-radius: 999px;
   background: var(--crew-launch-btn-bg);
 }
@@ -200,7 +187,7 @@
   max-width: none;
   max-height: none;
   inset-block-start: 12px;
-  border: 1px solid rgba(255, 255, 255, .1);
+  border: 1px solid var(--crew-stroke);
   border-radius: var(--crew-radius-surface);
   padding: 0;
   background: var(--crew-workspace);
@@ -303,7 +290,7 @@
   gap: 4px;
   min-height: 24px;
   padding: 0 4px 0 8px;
-  border: 1px solid var(--crew-launch-btn-stroke);
+  border: 1px solid var(--crew-stroke);
   border-radius: var(--crew-radius-control);
   background: var(--crew-btn-secondary);
   color: var(--crew-text-2);
@@ -327,7 +314,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   flex: none;
   border: 1px solid var(--crew-check-stroke);
   margin: 0;
-  background: rgba(0, 0, 0, .1);
+  background: var(--crew-row-hover);
   cursor: pointer;
 }
 .crew-surface .cc-switch { width: var(--crew-toggle-w); height: var(--crew-toggle-h); border-radius: 10px; justify-items: start; padding: 0 4px; }
@@ -342,8 +329,8 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   box-sizing: content-box;
   width: 9px;
   height: 5px;
-  border-left: 1.6px solid #000;
-  border-bottom: 1.6px solid #000;
+  border-left: 1.6px solid var(--crew-on-accent);
+  border-bottom: 1.6px solid var(--crew-on-accent);
   transform: translateY(-1px) rotate(-45deg);
 }
 .cc-pieces { display: grid; gap: 4px; }
@@ -373,7 +360,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   gap: 12px;
   border-radius: var(--crew-radius-control);
 }
-.cc-stage-row:hover { background: rgba(255, 255, 255, .04); }
+.cc-stage-row:hover { background: var(--crew-row-hover); }
 .cc-stage-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cc-stage-row > .cc-choice { max-width: 54%; }
 .cc-role-chip { max-width: 100%; }
@@ -412,7 +399,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   min-width: 120px;
   max-height: min(var(--crew-flyout-max-h), var(--cc-fly-space, 340px));
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, .1);
+  border: 1px solid var(--crew-stroke);
   border-radius: var(--crew-radius-surface);
   background: var(--crew-flyout);
   box-shadow: var(--crew-shadow-flyout);
@@ -482,13 +469,13 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-role.cc-off b { color: var(--crew-text-3); font-weight: 400; }
 .cc-role.cc-off .cc-role-title small, .cc-role.cc-off .cc-role-title svg { color: var(--crew-text-disabled); }
 .cc-role-model { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 0 28px; overflow-wrap: anywhere; }
-.cc-role-model small { display: inline-grid; place-items: center; width: var(--crew-role-tag-w); min-height: 20px; flex: none; border: 1px solid var(--crew-launch-btn-stroke); border-radius: 4px; background: var(--crew-btn-secondary); color: var(--crew-text-2); }
+.cc-role-model small { display: inline-grid; place-items: center; width: var(--crew-role-tag-w); min-height: 20px; flex: none; border: 1px solid var(--crew-stroke); border-radius: 4px; background: var(--crew-btn-secondary); color: var(--crew-text-2); }
 .cc-role-editor { padding: 0 12px 16px var(--crew-role-editor-indent); display: flex; flex-direction: column; gap: 16px; }
 .cc-role-editor > small { margin-top: -11px; }
 .cc-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
 .cc-meter i { width: 3px; border-radius: 1px; background: var(--crew-meter-off); }
 .cc-meter i.on { background: var(--crew-meter-on); }
-.cc-note { background: rgba(96, 205, 255, .08); border: 1px solid rgba(96, 205, 255, .22); padding: 4px 8px; border-radius: 4px; font: var(--crew-type-caption); }
+.cc-note { background: var(--crew-accent-tint); border: 1px solid color-mix(in srgb, var(--crew-accent) 22%, transparent); padding: 4px 8px; border-radius: 4px; font: var(--crew-type-caption); }
 .cc-note .cc-text-button { font: inherit; }
 .cc-dialog-footer {
   min-height: var(--crew-dialog-footer-h);
@@ -517,19 +504,19 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   border-radius: var(--crew-radius-control);
   cursor: pointer;
 }
-.crew-surface .cc-primary { background: var(--crew-accent); color: var(--crew-on-accent); border-color: var(--crew-launch-btn-stroke); }
+.crew-surface .cc-primary { background: var(--crew-accent); color: var(--crew-on-accent); border-color: var(--crew-stroke); }
 .crew-surface .cc-primary:hover:not(:disabled) { background: var(--crew-accent-hover); }
 .crew-surface .cc-primary:disabled { background: var(--crew-btn-disabled-bg); color: var(--crew-btn-disabled-text); border-color: transparent; cursor: default; }
-.crew-surface .cc-secondary { background: var(--crew-btn-secondary); border-color: var(--crew-btn-secondary-stroke); }
-.crew-surface .cc-secondary:hover { background: rgba(255, 255, 255, .08); }
+.crew-surface .cc-secondary { background: var(--crew-btn-secondary); border-color: var(--crew-stroke); }
+.crew-surface .cc-secondary:hover { background: var(--crew-item-hover); }
 .cc-preset-dialog { width: min(340px, calc(100vw - 32px)); height: auto; padding: 20px; }
 .cc-preset-dialog form { display: grid; gap: 12px; }
 .cc-preset-dialog form > div { display: flex; gap: 8px; justify-content: flex-end; }
 
 .crew-surface .cc-library-edit { white-space: nowrap; color: var(--crew-text-2); font: var(--crew-type-caption); }
-.crew-surface .cc-library-edit:hover:not(:disabled) { background: rgba(255, 255, 255, .06); color: var(--crew-text); }
+.crew-surface .cc-library-edit:hover:not(:disabled) { background: var(--crew-item-hover); color: var(--crew-text); }
 .crew-surface .cc-library-edit:disabled { opacity: .55; }
-.cc-editor { height: 100%; display: flex; flex-direction: column; color-scheme: dark; }
+.cc-editor { height: 100%; display: flex; flex-direction: column; }
 .cc-edit-header { padding-inline-start: 16px; gap: 8px; }
 .cc-edit-body { flex: 1; min-height: 0; display: flex; }
 .cc-edit-side {
@@ -538,14 +525,14 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   flex-direction: column;
   min-height: 0;
   border-inline-end: 1px solid var(--crew-divider);
-  background: #242424;
+  background: var(--crew-window);
 }
 .cc-edit-list { flex: 1; min-height: 0; padding: 4px 8px 8px; overflow: auto; scrollbar-width: thin; }
 .cc-edit-group h3 { padding: 12px 12px 4px; color: var(--crew-text-3); font: var(--crew-type-caption); }
 .cc-edit-group ul { display: grid; gap: 2px; }
 .cc-edit-add { padding: 8px 8px 12px; border-top: 1px solid var(--crew-divider); }
 .crew-surface .cc-edit-add .cc-button { padding-inline: 10px; background: transparent; border: 0; color: var(--crew-accent-text); }
-.crew-surface .cc-edit-add .cc-button:hover { background: rgba(255, 255, 255, .06); }
+.crew-surface .cc-edit-add .cc-button:hover { background: var(--crew-item-hover); }
 .crew-surface .cc-edit-row {
   position: relative;
   display: flex;
@@ -561,8 +548,8 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   cursor: pointer;
 }
 .crew-surface .cc-edit-stage-row { min-height: 48px; gap: 8px; padding-inline-start: 6px; }
-.crew-surface .cc-edit-row:hover { background: rgba(255, 255, 255, .04); }
-.crew-surface .cc-edit-row[aria-current='true'] { background: rgba(255, 255, 255, .06); }
+.crew-surface .cc-edit-row:hover { background: var(--crew-row-hover); }
+.crew-surface .cc-edit-row[aria-current='true'] { background: var(--crew-item-hover); }
 .cc-edit-row[aria-current='true']::before {
   content: '';
   position: absolute;
@@ -582,7 +569,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   border-radius: var(--crew-radius-control);
   color: var(--crew-text-2);
 }
-.cc-edit-tile { background: rgba(255, 255, 255, .06); }
+.cc-edit-tile { background: var(--crew-btn-secondary); }
 .cc-edit-grip { width: 16px; color: var(--crew-text-3); }
 .cc-edit-grip[draggable] { cursor: grab; }
 .cc-edit-grip svg { pointer-events: none; }
@@ -618,8 +605,8 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   z-index: 2;
   border: 1px solid var(--crew-field-stroke);
   border-radius: var(--crew-radius-surface);
-  background: #2c2c2c;
-  box-shadow: 0 8px 24px #0007;
+  background: var(--crew-flyout);
+  box-shadow: var(--crew-shadow-flyout);
 }
 .crew-surface .cc-edit-icon-option {
   display: grid;
@@ -638,6 +625,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-edit-select > svg { position: absolute; inset: 50% 10px auto auto; translate: 0 -50%; pointer-events: none; }
 .cc-edit-select > svg:first-child:not(:last-child) { inset: 50% auto auto 10px; }
 .crew-surface .cc-edit-select > select { appearance: none; font: inherit; padding-inline: 12px 32px; text-overflow: ellipsis; }
+.cc-edit-select option { background: var(--crew-flyout); color: var(--crew-text); }
 .crew-surface .cc-edit-select > svg:first-child + select { padding-inline-start: 34px; }
 .cc-edit-prompt { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; gap: 4px; }
 .cc-edit-prompt > div { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
@@ -648,17 +636,17 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-edit-used { display: flex; gap: 6px; align-items: center; flex: 1; flex-wrap: wrap; font: var(--crew-type-caption); color: var(--crew-text-3); }
 .cc-edit-used span {
   padding: 3px 8px;
-  border: 1px solid rgba(255, 255, 255, .08);
+  border: 1px solid var(--crew-stroke);
   border-radius: var(--crew-radius-control);
   color: var(--crew-text-2);
-  background: rgba(255, 255, 255, .06);
+  background: var(--crew-btn-secondary);
 }
-.crew-surface .cc-edit-error { color: #ff99a4; }
-.crew-surface .cc-edit-name [aria-invalid='true'] { border-bottom-color: #ff99a4; }
-.crew-surface .cc-danger { color: #ff99a4; background: rgba(255, 99, 115, .08); border-color: rgba(255, 153, 164, .22); }
-.crew-surface .cc-danger:hover:not(:disabled) { background: rgba(255, 99, 115, .15); }
+.crew-surface .cc-edit-error { color: var(--crew-error); }
+.crew-surface .cc-edit-name [aria-invalid='true'] { border-bottom-color: var(--crew-error); }
+.crew-surface .cc-danger { color: var(--crew-error); background: color-mix(in srgb, var(--crew-error) 8%, transparent); border-color: color-mix(in srgb, var(--crew-error) 22%, transparent); }
+.crew-surface .cc-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--crew-error) 15%, transparent); }
 .crew-surface .cc-danger:disabled { opacity: .5; cursor: default; }
-.cc-edit-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #242424; border: 1px solid var(--crew-field-stroke); border-radius: 4px; }
+.cc-edit-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--crew-window); border: 1px solid var(--crew-field-stroke); border-radius: 4px; }
 .cc-edit-confirm > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .cc-edit-confirm > ul { padding-inline-start: 16px; list-style: disc; }
 .cc-edit-footer {
@@ -669,7 +657,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   min-height: 72px;
   padding: 8px 24px;
   border-top: 1px solid var(--crew-divider);
-  background: #202020;
+  background: var(--crew-window);
 }
 .cc-edit-summary { flex: 1; min-width: 0; font: var(--crew-type-caption); color: var(--crew-text-2); overflow-wrap: anywhere; }
 .cc-edit-summary small { display: block; }
@@ -817,14 +805,15 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   border-radius: 50%;
   margin-inline: 1px 2px;
   background: var(--crew-accent);
-  box-shadow: 0 0 0 3px rgba(96, 205, 255, .3);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crew-accent) 30%, transparent);
 }
 .cc-progress-bar { display: flex; gap: 2px; min-width: 0; }
-.cc-progress-bar i { flex: 1; height: 4px; border-radius: 2px; background: #474747; }
-.cc-progress-bar .cc-segment-done { background: rgba(96, 205, 255, .45); }
+.cc-progress-bar i { flex: 1; height: 4px; border-radius: 2px; background: var(--crew-field-stroke); }
+.cc-progress-bar .cc-segment-done { background: color-mix(in srgb, var(--crew-accent) 45%, transparent); }
 .cc-progress-bar .cc-segment-active { background: var(--crew-accent); }
 .cc-progress-bar .cc-segment-waiting { background: var(--crew-warn); }
-.cc-progress-bar .cc-segment-rework { background: repeating-linear-gradient(135deg, #FCE100 0 3px, rgba(252, 225, 0, .35) 3px 6px); }
+.cc-progress-bar .cc-segment-rework { background: repeating-linear-gradient(135deg, var(--crew-warn) 0 3px, color-mix(in srgb, var(--crew-warn) 35%, transparent) 3px 6px); }
+.cc-progress-bar .cc-segment-stopped { background: var(--crew-error); }
 .cc-current-role {
   display: flex;
   align-items: center;
@@ -880,14 +869,14 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-plan-row.cc-active { background: var(--crew-accent-tint); }
 .cc-plan-row.cc-active .cc-plan-name, .cc-plan-row.cc-group-open .cc-plan-name { font-weight: 600; }
 .cc-plan-row.cc-active small { color: var(--crew-accent-text); }
-.cc-plan-row.cc-group-open { background: rgba(255, 255, 255, .04); }
+.cc-plan-row.cc-group-open { background: var(--crew-row-hover); }
 .cc-plan-row.cc-plan-nested { padding-inline-start: var(--crew-plan-nested-indent); }
 .cc-plan-details summary { list-style: none; cursor: pointer; }
 .cc-plan-details summary::-webkit-details-marker { display: none; }
 .cc-plan-details summary:hover { background: var(--crew-row-hover); }
-.cc-plan-row.cc-rework small, .cc-plan-row.cc-waiting small { color: var(--crew-warn-text); }
+.cc-plan-row.cc-rework small, .cc-plan-row.cc-waiting small { color: var(--crew-warn); }
 .cc-team-person { display: flex; align-items: flex-start; min-width: 0; gap: 12px; padding: 6px 8px; border-radius: 4px; }
-.cc-team-person.cc-on { background: rgba(255, 255, 255, .04); }
+.cc-team-person.cc-on { background: var(--crew-row-hover); }
 .cc-team-person > div { flex: 1; min-width: 0; }
 .cc-team-person > div small { display: block; }
 .cc-team-person svg { margin: 2px; color: var(--crew-text-2); }
@@ -900,12 +889,12 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  border: 1px solid rgba(252, 225, 0, .24);
+  border: 1px solid color-mix(in srgb, var(--crew-warn) 24%, transparent);
   border-radius: 4px;
   background: var(--crew-warn-bg);
   font: var(--crew-type-caption);
 }
-.cc-rework-callout small { display: block; color: var(--crew-warn-text); margin-top: 2px; }
+.cc-rework-callout small { display: block; color: var(--crew-warn); margin-top: 2px; }
 .cc-end h3 { display: flex; gap: 8px; align-items: center; }
 .cc-end { gap: 6px; }
 .cc-end dl { margin: 8px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 4px 8px; font: var(--crew-type-caption); }
