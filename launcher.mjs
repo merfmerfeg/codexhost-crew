@@ -1,7 +1,7 @@
 import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, checkedCrewPlan } from './crew-model.mjs';
 import { crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
 import { openCrewEditor } from './crew-editor.mjs';
-import { crewConfiguration, defaultCrewLibrary } from './crew-library.mjs';
+import { crewConfiguration, crewPresetNameKey, defaultCrewLibrary } from './crew-library.mjs';
 
 const presetKey = 'crew.custom-presets';
 const lastRunKey = 'crew.last-plan';
@@ -23,7 +23,9 @@ export function activateLauncher(api, afterLaunch) {
   dialog.className = 'crew-dialog crew-surface';
   dialog.setAttribute('aria-labelledby', 'crew-launch-title');
   dialog.innerHTML = `<form class="cc-form">
-    <header class="cc-dialog-header"><h2 id="crew-launch-title">New crew run<small class="cc-narrow-heading"></small></h2>
+    <header class="cc-dialog-header">
+      <div class="cc-launch-heading"><h2 id="crew-launch-title">New crew run<small class="cc-narrow-heading"></small></h2>
+        <p class="cc-workdir">Working directory <code></code></p></div>
       ${button('cc-icon-button', 'close', crewIcon('close'), 'aria-label="Close"')}</header>
     <nav class="cc-tabs" aria-label="Launch settings">${['Task', 'Stages', 'Team'].map((label) =>
       button('cc-tab', 'tab', label, 'data-tab="' + label.toLowerCase() + '"')).join('')}</nav>
@@ -54,6 +56,7 @@ export function activateLauncher(api, afterLaunch) {
   </form><section class="cc-editor" hidden></section>`;
   document.body.append(dialog);
   const form = dialog.querySelector('form');
+  const directoryLabel = dialog.querySelector('.cc-workdir code');
   const editorRoot = dialog.querySelector('.cc-editor');
   const body = dialog.querySelector('.cc-dialog-body');
   const taskField = form.elements.namedItem('description');
@@ -155,7 +158,23 @@ export function activateLauncher(api, afterLaunch) {
   const stopWatching = api.session.onChange(refreshContext);
   refreshContext();
 
-  const providerName = (id) => api.harnesses?.describe(id)?.name ?? (id === 'codex' ? 'Codex' : id);
+  const providerPresentation = (id) => api.harnesses?.describe?.(id);
+  const providerName = (id) => providerPresentation(id)?.name ?? (id === 'codex' ? 'Codex' : id);
+  function providerLabel(id, showId = false) {
+    const { icon, iconStyle } = providerPresentation(id) ?? {};
+    const vector = iconStyle?.vector;
+    let glyph = crewIcon('terminal');
+    if (vector?.paths?.length) {
+      glyph = '<svg aria-hidden="true" viewBox="' + html(vector.viewBox) + '" fill="' + html(vector.color) + '">'
+        + vector.paths.map(({ d, fill, fillRule }) => '<path d="' + html(d) + '"'
+          + (fill ? ' fill="' + html(fill) + '"' : '') + (fillRule ? ' fill-rule="' + html(fillRule) + '"' : '') + '/>').join('')
+        + '</svg>';
+    } else if (/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/u.test(icon ?? '')) {
+      glyph = '<img alt="" src="' + icon + '">';
+    }
+    return '<span class="cc-provider-label"><span class="cc-provider-icon" aria-hidden="true">' + glyph + '</span><span>'
+      + html(providerName(id)) + (showId ? '<small>' + html(id) + '</small>' : '') + '</span></span>';
+  }
   const availableProvider = (id) => {
     const info = providerInfo.get(id);
     return info?.ready && info.models.length ? info : undefined;
@@ -272,7 +291,8 @@ export function activateLauncher(api, afterLaunch) {
   }
 
   function drawStages() {
-    const presetList = [...crewPresets, ...library.presets];
+    const savedNames = new Set(library.presets.map(({ label }) => crewPresetNameKey(label)));
+    const presetList = [...crewPresets.filter(({ label }) => !savedNames.has(crewPresetNameKey(label))), ...library.presets];
     const label = presetList.find(({ id }) => id === preset)?.label ?? 'Custom';
     const count = pieces.filter((name) => name.trim()).length;
     const stageRow = ({ id, role, label: stageLabel }) => {
@@ -318,7 +338,7 @@ export function activateLauncher(api, afterLaunch) {
       const model = modelFor(choice);
       const values = model?.thinking ?? [];
       const providerItems = providerIds.filter(availableProvider).map((key) =>
-        option('provider', id, key, html(providerName(key)), html(key), key === choice?.harness)).join('')
+        option('provider', id, key, providerLabel(key, true), '', key === choice?.harness)).join('')
         || '<small class="cc-provider-empty" role="status">'
         + (providerScan || modelRequests.size ? 'Checking providers…' : 'No providers with available models.') + '</small>';
       const modelItems = provider?.models.map(({ id: key, label: title }) =>
@@ -334,7 +354,7 @@ export function activateLauncher(api, afterLaunch) {
           + (chosen && !active && choice ? '<span class="cc-role-model"><small>' + html(providerName(choice.harness)) + '</small>'
             + html(model?.label ?? choice.model) + '</span>' : ''), 'data-id="' + id + '" aria-expanded="' + active + '"' + (chosen ? '' : ' disabled')) + '</div>'
         + (active && chosen ? '<div class="cc-role-editor">'
-          + picker(id, 'provider', 'Provider', html(choice ? providerName(choice.harness) : 'Select provider'), providerItems)
+          + picker(id, 'provider', 'Provider', choice ? providerLabel(choice.harness) : 'Select provider', providerItems)
           + (previous[id] ? '<div class="cc-note">Provider changed. ' + button('cc-text-button', 'switch-back', 'Switch back', 'data-id="' + id + '"') + '</div>' : '')
           + picker(id, 'model', 'Model', model ? html(model.label) + '<code>' + html(model.id) + '</code>' : 'Select model', modelItems, !provider?.models.length)
           + picker(id, 'reasoning', 'Reasoning level', values.length ? '<span class="cc-reasoning">' + levelContent(model, choice.thinking) + '</span>' : 'Not supported', reasonItems, !values.length)
@@ -355,14 +375,15 @@ export function activateLauncher(api, afterLaunch) {
   }
 
   function applyPreset(id) {
-    const saved = library.presets.find((entry) => entry.id === id);
-    const base = crewPresets.find((entry) => entry.id === id) ?? crewPresets[1];
+    const builtIn = crewPresets.find((entry) => entry.id === id);
+    const saved = library.presets.find((entry) => entry.id === id || (builtIn && crewPresetNameKey(entry.label) === crewPresetNameKey(builtIn.label)));
+    const base = builtIn ?? crewPresets[1];
     assignments = saved?.assignments ? { ...saved.assignments }
       : Object.fromEntries(library.stages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
     splitField.checked = saved?.split ?? base.split;
     parallelField.checked = splitField.checked && saved?.parallel === true;
     team = saved?.team ? { ...saved.team } : (team ?? {});
-    preset = id;
+    preset = saved?.id ?? id;
     openRole = preferredOpenRole();
     drawTask();
   }
@@ -430,7 +451,12 @@ export function activateLauncher(api, afterLaunch) {
       if (migrate && JSON.stringify(getStored(presetKey, [])) === JSON.stringify(localPresets)) setStored(presetKey, []);
       if (libraryRequest !== request || !dialog.open) return;
       library = next;
-      reconcileDraft(priorLibrary);
+      const selectedDefault = crewPresets.find(({ id }) => id === preset);
+      if (selectedDefault && library.presets.some(({ label }) => crewPresetNameKey(label) === crewPresetNameKey(selectedDefault.label))) {
+        applyPreset(preset);
+      } else {
+        reconcileDraft(priorLibrary);
+      }
       fillDefaults();
       libraryReady = true;
       libraryProblem = '';
@@ -490,6 +516,8 @@ export function activateLauncher(api, afterLaunch) {
   function launchDialog(copyDraft) {
     const project = localWorkspace();
     if (!project || dialog.open) return;
+    directoryLabel.textContent = project;
+    directoryLabel.title = project;
     const target = copyDraft ? activeCoordinator() : undefined;
     if (workspace !== project || !assignments) {
       workspace = project;
@@ -744,19 +772,22 @@ export function activateLauncher(api, afterLaunch) {
     document.body.append(promptDialog);
     const cancel = promptDialog.querySelector('[type="button"]');
     const save = promptDialog.querySelector('[type="submit"]');
+    const name = promptDialog.querySelector('input');
+    name.value = library.presets.find(({ id }) => id === preset)?.label ?? '';
     cancel.onclick = () => promptDialog.close();
     promptDialog.addEventListener('cancel', (event) => { if (save.disabled) event.preventDefault(); });
     promptDialog.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const label = promptDialog.querySelector('input').value.trim();
+      const label = name.value.trim();
       if (!label || !seq().length) return;
       if (save.disabled) return;
       save.disabled = true;
       cancel.disabled = true;
       const entry = { id: 'saved-' + crypto.randomUUID(), label, ...configuration() };
       try {
-        library = await api.backend.invoke('saveCrewLibrary', { ...library, presets: [...library.presets, entry] });
-        preset = entry.id;
+        const saved = await api.backend.invoke('saveCrewPreset', { revision: library.revision, entry });
+        library = saved.library;
+        preset = saved.presetId;
         promptDialog.close();
         redraw();
       } catch (error) {
@@ -810,17 +841,24 @@ export function activateLauncher(api, afterLaunch) {
     if (attempt?.key !== key) attempt = { key, requestId: crypto.randomUUID() };
     pending = true;
     body.inert = true;
-    status = attempt.thread ? 'Opening crew thread…' : attachments.length ? 'Sending attachments…' : 'Naming and opening crew thread…';
+    status = attempt.thread ? 'Opening crew thread…' : attachments.length ? 'Sending attachments…' : 'Starting Crew…';
     updateSummary();
     try {
       if (!attempt.thread) {
         const files = await uploadAttachments(attempt.requestId);
-        status = coordinatorThread ? 'Starting Crew in this chat…' : 'Naming and opening crew thread…';
+        status = coordinatorThread ? 'Starting Crew in this chat…' : 'Starting the coordinator chat…';
         updateSummary();
-        const result = await api.backend.invoke('launch', {
+        let result = await api.backend.invoke('launch', {
           workspace, plan, libraryRevision, attachments: files, requestId: attempt.requestId,
           ...(coordinatorThread ? { coordinatorThread } : {}),
         });
+        while (result.status === 'pending' && !api.signal?.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          if (api.signal?.aborted) return;
+          result = await api.backend.invoke('launchStatus', { requestId: attempt.requestId });
+        }
+        if (api.signal?.aborted) return;
+        if (result.status !== 'ready') throw new Error(result.message || 'Crew lost the launch status. Retry to recover this launch.');
         attempt.thread = result.thread;
         attempt.name = result.name;
       }

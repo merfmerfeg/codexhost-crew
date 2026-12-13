@@ -47,6 +47,7 @@ export function featureFiles(dataDir, id) {
     feature: path.join(directory, 'feature.json'),
     launch: path.join(directory, 'coordinator-launch'),
     selection: path.join(directory, 'selection.json'),
+    launchTitle: path.join(directory, 'crew-launch-title.json'),
     title: path.join(directory, 'crew-title.json'),
   };
 }

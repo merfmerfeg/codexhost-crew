@@ -125,6 +125,8 @@ export function crewConfiguration(input, library) {
   return { assignments, enabledRoles, split: input?.split === true, parallel, team };
 }
 
+export const crewPresetNameKey = (label) => typeof label === 'string' ? label.trim().normalize('NFC').toLowerCase() : '';
+
 export function checkedCrewLibrary(input) {
   if (!Array.isArray(input?.roles) || !Array.isArray(input.stages) || !Array.isArray(input.presets)) {
     throw new Error('Provide the Crew roles, stages and presets.');

@@ -89,10 +89,10 @@ export function renderCrewPanel(root, view, api, layout) {
   const before = steps.filter((item) => item.group === 'before');
   const after = steps.filter((item) => item.group === 'after');
   const segment = (status) => '<i class="cc-segment-' + status + '"></i>';
-  const segmentStep = (item) => segment(progress.step === item.key ? (progress.rework ? 'rework' : state)
-    : progress.completed.includes(item.key) ? 'done' : 'queued');
+  const segmentStep = (item) => segment(progress.completed.includes(item.key) ? 'done'
+    : progress.step === item.key ? state : 'queued');
   const allSegments = plan.split ? before.map(segmentStep).join('')
-    + groups.map((group) => segment(group.child?.progress?.rework ? 'rework' : group.status)).join('')
+    + groups.map((group) => segment(group.status)).join('')
     + after.map(segmentStep).join('') : steps.map(segmentStep).join('');
   const bar = '<div aria-hidden="true" class="cc-progress-bar">' + allSegments + '</div>';
   const planHeader = '<h3 class="cc-section-title">Plan' + (timeLabel(progress.startedAt) ? '<small>started '
@@ -105,10 +105,17 @@ export function renderCrewPanel(root, view, api, layout) {
       const statusLabel = { active: 'In progress', waiting: 'Waiting', stopped: 'Stopped', done: 'Done', queued: 'Queued' }[group.status];
       const meta = [plan.parallel && wave >= 0 ? 'Group ' + (wave + 1) : '', statusLabel].filter(Boolean).join(' · ');
       const label = row(group.part, group.status, meta, group.active ? 'cc-group-open' : '', group.subfeature);
-      const rows = group.nested.map((item) => step(item, true, partProgress ?? progress)).join('')
-        + (partProgress?.waiting ? '<p class="cc-part-note">' + html(partProgress.waiting) + '</p>' : '')
-        + (partProgress?.rework?.reason ? '<p class="cc-part-note">' + html(partProgress.rework.reason) + '</p>' : '');
-      const handoff = partProgress?.summary ? '<p class="cc-part-note">' + html(partProgress.summary) + '</p>' : '';
+      const note = (text, kind, nested = false) => text
+        ? '<p class="cc-part-note cc-part-' + kind + (nested ? ' cc-part-nested' : '') + '">' + html(text) + '</p>' : '';
+      const rowKeys = new Set(group.nested.map(({ key }) => key));
+      const wait = partProgress?.waiting;
+      const rework = partProgress?.rework;
+      const notes = (!rowKeys.has(partProgress?.step) ? note(wait, 'waiting') : '')
+        + (!rowKeys.has(rework?.from) ? note(rework?.reason, 'rework') : '');
+      const rows = notes + group.nested.map((item) => step(item, true, partProgress ?? progress)
+        + (item.key === partProgress?.step ? note(wait, 'waiting', true) : '')
+        + (item.key === rework?.from ? note(rework.reason, 'rework', true) : '')).join('');
+      const handoff = note(partProgress?.summary, 'summary');
       if (terminal || group.status === 'done' || group.status === 'stopped') {
         return rows || handoff ? '<details class="cc-plan-details"><summary>' + label + '</summary>' + handoff + rows + '</details>' : label;
       }

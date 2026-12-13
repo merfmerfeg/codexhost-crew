@@ -1,3 +1,9 @@
+# Crew 1.4.2
+
+- Crew opens the coordinator chat with a local title and generates a refined title in the background. A slow Host response no longer holds the launch RPC open.
+- The launcher shows its working directory and provider icons. **Save as preset** replaces an existing preset with the same name.
+- The progress bar uses green for completed work and blue for active work across themes. Review feedback appears beside the stage that sent work back.
+
 # Crew 1.4.1
 
 Crew follows CodexHost's light, dark, system, and custom color themes. The launcher, role and stage editors, and progress panel update when the Host theme changes.

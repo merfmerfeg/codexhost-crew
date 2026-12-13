@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { activate } from '../backend.mjs';
@@ -21,6 +21,30 @@ const customRole = { id: 'role-3fc08808-cffa-4757-809f-78854d01cc84', label: 'Ac
   prompt: 'Check keyboard access.\n  Preserve this wording.\n' };
 const customStage = { id: 'stage-445fa197-b4ca-4401-8f89-e951808721ee', label: 'Keyboard check',
   role: customRole.id, group: 'each', prompt: 'Tab through new controls.\n' };
+
+async function waitFor(check) {
+  for (let tries = 0; tries < 300; tries++) {
+    const result = await check();
+    if (result) return result;
+    await delay(20);
+  }
+  assert.fail('Timed out waiting for the Crew fixture');
+}
+
+function launchAndWait(handlers) {
+  return async (params) => {
+    let result = await handlers.get('launch')(params);
+    if (result.status === 'pending') {
+      result = await waitFor(async () => {
+        const status = await handlers.get('launchStatus')({ requestId: params.requestId });
+        return status.status !== 'pending' && status;
+      });
+    }
+    if (result.status === 'failed') throw new Error(result.message);
+    assert.equal(result.status, 'ready');
+    return { thread: result.thread, name: result.name };
+  };
+}
 
 function draft(presetId, subfeatures = []) {
   const preset = crewPresets.find(({ id }) => id === presetId);
@@ -139,13 +163,15 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
   const handlers = new Map();
   const requestId = 'c9a982ae-82fb-463e-ad4d-fc41dc063927';
   const fallbackId = 'fab20f14-350c-45e9-b58f-8f8105f3c66c';
-  const codex = path.join(directory, 'fixture-codex.exe');
   const imageBytes = randomBytes(crewAttachmentChunk + 32);
-  const titleRequests = [];
+  const localName = 'Offline drafts sync';
   const generatedName = 'Sync offline drafts and resolve conflicts';
   const refinedName = 'Restore offline drafts after reconnecting';
   const hostNames = new Map();
   const hostCalls = [];
+  const titleRelease = Promise.withResolvers();
+  const delegateRelease = Promise.withResolvers();
+  let reachedDelegate = false;
   const descriptorToken = randomBytes(32).toString('hex');
   const clientChannel = createServer(async (request, response) => {
     const chunks = [];
@@ -158,14 +184,23 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     hostCalls.push({ method, params });
     let result = null;
     if (method === 'thread/read') result = { thread: { name: hostNames.get(params.threadId) } };
-    if (method === 'codexhost/thread/title/generate') result = refinedName;
+    if (method === 'codexhost/thread/title/generate') {
+      if (params.prompt.startsWith(localName)) {
+        await titleRelease.promise;
+        result = generatedName;
+      } else if (params.prompt.startsWith('Привет!')) {
+        response.writeHead(503).end();
+        return;
+      } else {
+        result = refinedName;
+      }
+    }
     if (method === 'thread/name/set') {
       hostNames.set(params.threadId, params.name);
       result = {};
     }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result }));
   });
-  let failNaming = false;
   let launches = 0;
   let messageFile;
   let helper;
@@ -185,8 +220,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await writeFile(path.join(clients, 'host-' + process.pid + '.json'), JSON.stringify({
       version: 1, owner: 'service', pid: process.pid, port: clientChannel.address().port, token: descriptorToken, startedAt: Date.now(),
     }), { mode: 0o600 });
-    await writeFile(codex, '');
-    await writeFile(path.join(dataDir, 'host-cli.json'), JSON.stringify({ executable: 'fixture-host', codex }));
+    await writeFile(path.join(dataDir, 'host-cli.json'), JSON.stringify({ executable: 'fixture-host' }));
     const runHost = async (executable, args, options) => {
       assert.equal(executable, 'fixture-host');
       if (args[0] === 'harness') {
@@ -209,7 +243,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
       }
       assert.deepEqual(args, [
         'delegate', 'start', '--harness', 'codex', '--cwd', workspace,
-        '--task-name', 'Crew · ' + generatedName, '--task-file', messageFile, '--request-id', requestId, '--format', 'compact',
+        '--task-name', 'Crew · ' + localName, '--task-file', messageFile, '--request-id', requestId, '--format', 'compact',
       ]);
       assert.equal(options.env.CODEX_THREAD_ID, undefined);
       assert.equal(options.env.CODEXHOST_THREAD_ID, undefined);
@@ -225,8 +259,8 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
       assert.match(path.relative(dataDir, helper), /^coordinator[/\\][a-f\d]{24}[/\\]tools[/\\]feature\.mjs$/);
       assert.match(await readFile(path.join(path.dirname(helper), '../skill/crew/SKILL.md'), 'utf8'), /name: crew/);
       const claimed = await cli('claim', '--launch', requestId);
-      assert.equal(claimed.crew.name, generatedName);
-      assert.equal(claimed.crew.slug, 'sync-offline-drafts-and-resolve-conflicts');
+      assert.equal(claimed.crew.name, localName);
+      assert.equal(claimed.crew.slug, 'offline-drafts-sync');
       assert.deepEqual(claimed.crew.subfeatures, []);
       assert.equal(claimed.crew.team.researcher.model, 'gpt-fixture');
       assert.equal(claimed.roleTaskNames[customRole.id], 'Accessibility tester · gpt-fixture');
@@ -235,27 +269,14 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
       assert.equal(await readFile(claimed.attachments[0].file, 'utf8'), 'reference');
       assert.equal(claimed.attachments[1].name, 'mockup.png');
       assert.deepEqual(await readFile(claimed.attachments[1].file), imageBytes);
-      hostNames.set('fixture-coordinator', 'Crew · ' + generatedName);
+      hostNames.set('fixture-coordinator', 'Crew · ' + localName);
+      reachedDelegate = true;
+      await delegateRelease.promise;
       return { stdout: JSON.stringify({ thread: 'codex://threads/fixture-coordinator' }) };
     };
     activate({
       dataDir, extensionDir, handle: (name, handler) => handlers.set(name, handler),
-    }, (executable, args, options) => {
-      if (args[0] !== 'exec') return runHost(executable, args, options);
-      assert.equal(executable, process.env.CODEXHOST_STOCK_CODEX_PATH || codex);
-      assert.ok(args.includes('--ephemeral') && args.includes('read-only') && args.at(-1) === '-');
-      assert.notEqual(options.cwd, workspace);
-      assert.equal(options.timeout, 7_000);
-      const stdin = new PassThrough();
-      const execution = (async () => {
-        const chunks = [];
-        for await (const chunk of stdin) chunks.push(chunk);
-        titleRequests.push(JSON.parse(Buffer.concat(chunks).toString('utf8').split('\n').at(-1)));
-        if (failNaming) throw new Error('Fixture timed out');
-        return { stdout: '«' + generatedName + '»\n' };
-      })();
-      return Object.assign(execution, { child: { stdin } });
-    });
+    }, runHost);
     const crewModels = handlers.get('crewModels');
     const results = await Promise.all(['codex', 'offline'].map((harness) => crewModels({ workspace, harness })));
     assert.doesNotThrow(() => JSON.stringify(results, (key, value) => {
@@ -277,15 +298,23 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     const library = structuredClone(initial);
     library.roles.push(customRole);
     library.stages.splice(4, 0, customStage);
-    const saved = await saveLibrary(library);
+    let saved = await saveLibrary(library);
     assert.deepEqual(await readLibrary(), saved);
     await assert.rejects(saveLibrary(library), /changed in another window/);
-    const launch = handlers.get('launch');
+    const presetResult = await handlers.get('saveCrewPreset')({
+      revision: saved.revision, entry: { ...draft('feature'), id: 'saved-abc', label: '  MY PRESET ' },
+    });
+    assert.equal(presetResult.presetId, initial.presets[0].id);
+    assert.equal(presetResult.library.presets.length, 1);
+    assert.equal(presetResult.library.presets[0].label, 'MY PRESET');
+    assert.equal(presetResult.library.presets[0].assignments.research, 'researcher');
+    saved = presetResult.library;
+    const launch = launchAndWait(handlers);
     const plan = draft('large');
     plan.enabledRoles.push(customRole.id);
     plan.assignments[customStage.id] = customRole.id;
     plan.team[customRole.id] = selection;
-    await assert.rejects(launch({ workspace, requestId, libraryRevision: initial.revision, plan }), /library changed/);
+    await assert.rejects(launch({ workspace, requestId: '40b31f55-cb81-4a22-9d92-4c27a7959636', libraryRevision: initial.revision, plan }), /library changed/);
     const request = { workspace, requestId, libraryRevision: saved.revision, plan, attachments: [
       { name: 'spec.md', data: Buffer.from('reference').toString('base64') },
       { name: 'mockup.png', size: imageBytes.length },
@@ -298,18 +327,29 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await chunk(0);
     await assert.rejects(launch(request), /did not finish uploading/);
     await chunk(crewAttachmentChunk);
-    const result = await Promise.all([launch(request), launch(request)]);
-    const created = { thread: 'fixture-coordinator', name: generatedName };
-    assert.deepEqual(result, [created, created]);
+    const queued = await Promise.all([handlers.get('launch')(request), handlers.get('launch')(request)]);
+    assert.deepEqual(queued, [{ status: 'pending' }, { status: 'pending' }]);
+    await waitFor(() => reachedDelegate);
+    assert.deepEqual(await handlers.get('launchStatus')({ requestId }), { status: 'pending' });
+    assert.deepEqual(hostCalls, []);
+    delegateRelease.resolve();
+    const created = { thread: 'fixture-coordinator', name: localName };
+    assert.deepEqual(await launch(request), created);
+    assert.equal(hostNames.get('fixture-coordinator'), 'Crew · ' + localName);
+    const restarted = new Map();
+    activate({ dataDir, extensionDir, handle: (name, handler) => restarted.set(name, handler) }, runHost);
+    assert.deepEqual(await restarted.get('launchStatus')({ requestId }), { status: 'ready', ...created });
+    titleRelease.resolve();
+    await waitFor(async () => (await handlers.get('panel')({ thread: 'fixture-coordinator', crew: true }))?.title === generatedName);
     const changed = structuredClone(saved);
     changed.roles.find(({ id }) => id === customRole.id).prompt = 'Future role prompt';
     changed.stages.find(({ id }) => id === customStage.id).prompt = 'Future stage prompt';
     await saveLibrary(changed);
     await chunk(0);
     await chunk(crewAttachmentChunk);
-    assert.deepEqual(await launch(request), result[0]);
+    assert.deepEqual(await launch(request), created);
     assert.equal(launches, 1);
-    assert.deepEqual(titleRequests, [{ description: 'Offline drafts sync\nStore drafts offline.', subfeatures: [] }]);
+    assert.equal(hostCalls[1].params.prompt, 'Offline drafts sync\nStore drafts offline.');
     await assert.rejects(readFile(messageFile), { code: 'ENOENT' });
     await chunk(0);
     await chunk(crewAttachmentChunk);
@@ -324,7 +364,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await writeFile(journal, '# Crew run');
     await cli('bind', '--journal', journal);
     await cli('progress', '--data-json', JSON.stringify({ kind: 'running', step: 'research', completed: [] }));
-    assert.deepEqual(hostCalls, []);
+    assert.equal(hostCalls.length, 4);
     await cli('progress', '--data-json', JSON.stringify({ kind: 'waiting', step: 'split', completed: ['research'] }));
     await cli('split', '--data-json', JSON.stringify(['Drafts queue', 'Sync']));
     const confirmedScope = 'Restore queued drafts when the app reconnects.';
@@ -333,10 +373,10 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     const started = await panel({ thread: 'fixture-coordinator', crew: true });
     assert.equal(started.title, refinedName);
     assert.equal(hostNames.get('fixture-coordinator'), 'Crew · ' + refinedName);
-    assert.deepEqual(hostCalls.map(({ method }) => method), ['thread/read', 'codexhost/thread/title/generate', 'thread/read', 'thread/name/set']);
-    assert.equal(hostCalls[1].params.prompt, confirmedScope + '\nDrafts queue · Sync');
+    assert.deepEqual(hostCalls.slice(4).map(({ method }) => method), ['thread/read', 'codexhost/thread/title/generate', 'thread/read', 'thread/name/set']);
+    assert.equal(hostCalls[5].params.prompt, confirmedScope + '\nDrafts queue · Sync');
     await cli('progress', '--data-json', JSON.stringify(development));
-    assert.equal(hostCalls.length, 4);
+    assert.equal(hostCalls.length, 8);
     assert.deepEqual(started.crew.subfeatures, ['Drafts queue', 'Sync']);
     assert.equal(started.progress.step, 'subfeatures');
     assert.equal(started.progress.version, 2);
@@ -345,7 +385,6 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
       'research', 'architecture', '1/development', '1/review', '1/' + customStage.id, '1/architecture-review', '1/testing',
       '2/development', '2/review', '2/' + customStage.id, '2/architecture-review', '2/testing', 'cleanup', 'acceptance',
     ]);
-    failNaming = true;
     const fallbackPlan = {
       ...draft('large', ['Фильтры поиска', 'Обработка пустого результата']),
       description: 'Привет!\nНам с тобой надо исправить поиск файлов. Ещё нужно обработать пустой результат.',
@@ -353,8 +392,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     const fallback = { workspace, requestId: fallbackId, plan: fallbackPlan };
     assert.deepEqual(await launch(fallback), { thread: 'fixture-fallback', name: 'Исправить поиск файлов' });
     assert.deepEqual(await launch(fallback), { thread: 'fixture-fallback', name: 'Исправить поиск файлов' });
-    assert.deepEqual(titleRequests.at(-1), { description: fallbackPlan.description, subfeatures: fallbackPlan.subfeatures });
-    assert.equal(titleRequests.length, 2);
+    await waitFor(() => hostCalls.some(({ params }) => params.prompt?.startsWith('Привет!')));
     const fallbackFolder = path.join(workspace, 'manual-title');
     await mkdir(fallbackFolder);
     const fallbackJournal = path.join(fallbackFolder, 'status.md');
@@ -364,8 +402,10 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     hostNames.set('fixture-fallback', 'User title');
     await cliAs('fixture-fallback', 'progress', '--data-json', JSON.stringify({ ...development, step: '1/development' }));
     assert.equal(hostNames.get('fixture-fallback'), 'User title');
-    assert.deepEqual(hostCalls.slice(4).map(({ method }) => method), ['thread/read']);
+    assert.deepEqual(hostCalls.slice(8).map(({ method }) => method), ['thread/read', 'codexhost/thread/title/generate', 'thread/read']);
   } finally {
+    delegateRelease.resolve();
+    titleRelease.resolve();
     clientChannel.close();
     const target = await realpath(directory);
     assert.equal(path.dirname(target), temp);
@@ -424,11 +464,11 @@ for (const scenario of ['queued', 'unconfirmed delivery', 'mailbox full']) test(
       }
       return stdout({ delivery: 'mailbox', threadId: thread });
     });
-    const launch = handlers.get('launch');
+    const launch = launchAndWait(handlers);
     const claimAs = (id) => execute(process.execPath, [helper, 'claim', '--data-dir', dataDir, '--launch', requestId], {
       cwd: workspace, windowsHide: true, env: { ...process.env, CODEXHOST_THREAD_ID: id },
     });
-    await assert.rejects(launch({ ...request, coordinatorThread: 'another-project' }), /different project/);
+    await assert.rejects(launch({ ...request, requestId: '40b31f55-cb81-4a22-9d92-4c27a7959636', coordinatorThread: 'another-project' }), /different project/);
     const expected = { thread, name: chatTitle };
     const expectedSends = scenario === 'mailbox full' ? 2 : 1;
     if (scenario === 'unconfirmed delivery') {
