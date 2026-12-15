@@ -438,6 +438,41 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-provider-label small { display: block; margin-inline-start: 0; }
 .cc-provider-icon { display: grid; place-items: center; width: 18px; height: 18px; flex: none; }
 .cc-provider-icon :is(svg, img) { width: 100%; height: 100%; object-fit: contain; }
+
+/* The original bubble stays available to the Host's transcript actions. */
+[class*="_bubble_"]:has(> .cc-received-mount) {
+  width: min(100%, 720px);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+[class*="_bubble_"]:has(> .cc-received-mount) > :is([class*="_bubbleContent_"], [data-user-bubble-toggle-row]) {
+  display: none;
+}
+.cc-received-mount { display: grid; gap: 8px; white-space: normal; }
+.cc-received-message, .cc-received-tail {
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--crew-stroke);
+  border-radius: var(--crew-radius-surface);
+  background: var(--crew-window);
+}
+.cc-received-sender { display: flex; align-items: center; flex-wrap: wrap; column-gap: 8px; row-gap: 2px; }
+.cc-received-title { min-width: 0; overflow-wrap: anywhere; }
+.cc-received-sender .cc-provider-icon { width: 16px; height: 16px; }
+.crew-surface .cc-received-open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--crew-accent-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cc-received-open:hover { text-decoration: underline; }
+.cc-received-action { white-space: nowrap; }
+.cc-received-body, .cc-received-tail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-received-body { margin-block-start: 6px; max-height: min(30rem, 50vh); overflow: auto; }
 .cc-option:is(:hover, .cc-selected):not(:disabled) { background: var(--crew-item-hover); }
 .cc-option.cc-selected::before {
   content: "";

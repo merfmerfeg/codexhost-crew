@@ -25,6 +25,6 @@ On notification, read the role's thread and check its result, report, or pending
 
 ## Assignments and informational messages
 
-Use `launch-executor --stage <stage> --task <task>` for each new assignment, including rework. The helper compacts an existing executor thread before sending the assignment. The first task in a new thread starts directly. Add information to an existing assignment with `codexhost thread send`, or answer a pending question through the Host. See [assigning work to executors](host-panel.md#assigning-work-to-executors) for retry and watch handling.
+Use `launch-executor --stage <stage> --task <task>` for each new assignment, including rework. The helper compacts an existing executor thread before sending the assignment. The first task in a new thread starts directly. Add information with `send-message --thread <recipient> --task <message>` using the same helper path and data directory. Add `--watch` if you need a notification after the recipient handles the note. For a pending question, use the Host's answer command. See [assigning work to executors](host-panel.md#assigning-work-to-executors) for retry and watch handling.
 
 See [stages.md](stages.md) for responsibilities and expected reports.

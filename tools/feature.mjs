@@ -8,6 +8,7 @@ import { hostCommand } from '../crew-cli.mjs';
 import { approveWaves, partContext, preparePart, registerPart, reportPart, rootProgress, subfeatureState } from '../crew-subfeatures.mjs';
 import { compactExecutor } from '../crew-compact.mjs';
 import { launchExecutor } from '../crew-executors.mjs';
+import { crewMessage } from '../crew-messages.mjs';
 import { crewRoleTaskNames, crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
 import { refineCrewTitle, startsCrewDevelopment } from '../crew-titles.mjs';
 import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, threadId, writeJson } from '../state.mjs';
@@ -20,16 +21,25 @@ async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     thread: { type: 'string' }, subfeature: { type: 'string' }, assignment: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
     boundary: { type: 'string' }, workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
-    stage: { type: 'string' }, task: { type: 'string' },
+    stage: { type: 'string' }, task: { type: 'string' }, watch: { type: 'boolean' },
     'data-json': { type: 'string' }, 'data-file': { type: 'string' }, 'data-dir': { type: 'string' }, launch: { type: 'string' },
   } });
   const [command] = positionals;
-  if (positionals.length !== 1 || !['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress', 'compact', 'launch-executor'].includes(command)) {
-    throw new Error('Choose prepare, claim, read, bind, split, progress, schedule, dispatch, part-read, part-progress, compact or launch-executor.');
+  const commands = ['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress', 'compact', 'launch-executor', 'send-message'];
+  if (positionals.length !== 1 || !commands.includes(command)) {
+    throw new Error('Choose a Crew command: ' + commands.join(', ') + '.');
   }
   const hostDir = process.env.CODEXHOST_DATA_DIR || path.join(os.homedir(), '.codexhost');
   const dataDir = values['data-dir'] ?? path.join(hostDir, 'host-extension-data', extensionId);
   const caller = process.env.CODEXHOST_THREAD_ID || process.env.CODEX_THREAD_ID;
+  if (command === 'send-message') {
+    const from = threadId(caller);
+    const to = threadId(values.thread);
+    if (from === to) throw new Error('Choose another thread for this message.');
+    if (!values.task?.trim()) throw new Error('Provide the message with --task.');
+    return hostCommand(dataDir, process.cwd(), ['thread', 'send', to, '--message', crewMessage(from, values.task),
+      '--mailbox', 'true', ...(values.watch ? ['--watch', 'true'] : []), '--format', 'compact']);
+  }
   const thread = values.thread ?? caller;
   const files = featureFiles(dataDir, thread);
   const before = await readJson(files.feature);
@@ -124,7 +134,8 @@ async function main() {
         if ((await readJson(receipt))?.notice !== notice) {
           const message = 'Crew subfeature ' + index + ' (' + before.crew.subfeatures[index - 1] + ') is ' + snapshot.kind
             + '. Read its saved progress and coordinator thread before continuing. ' + (snapshot.waiting || snapshot.summary);
-          await hostCommand(dataDir, before.workspace, ['thread', 'send', threadId(thread), '--mailbox', 'true', '--message', message, '--format', 'compact']);
+          await hostCommand(dataDir, before.workspace, ['thread', 'send', threadId(thread), '--mailbox', 'true',
+            '--message', crewMessage(threadId(caller), message), '--format', 'compact']);
           await writeJson(receipt, { notice });
         }
       }
@@ -146,7 +157,8 @@ async function main() {
       const name = ('Coordinator · ' + index + ' · ' + before.crew.subfeatures[index - 1]).slice(0, 120);
       const result = await hostCommand(dataDir, workspace,
         ['delegate', 'start', '--harness', 'codex', '--parent-thread', threadId(thread), '--cwd', workspace,
-          '--task-name', name, '--task', message, '--request-id', request.requestId, '--watch', 'true', '--format', 'compact']);
+          '--task-name', name, '--task', crewMessage(threadId(thread), message),
+          '--request-id', request.requestId, '--watch', 'true', '--format', 'compact']);
       await registerPart(before, index, result.thread, request.requestId);
       return result;
     }

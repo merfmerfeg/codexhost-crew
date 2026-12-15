@@ -19,7 +19,7 @@ function New-ExtensionArchive {
     try {
         $archive = [IO.Compression.ZipFile]::Open($pendingZip, 'Create')
         try {
-            $files = @('manifest.json', 'web.mjs', 'launcher.mjs', 'crew-model.mjs', 'crew-icons.mjs', 'crew-editor.mjs', 'crew-library.mjs',
+            $files = @('manifest.json', 'web.mjs', 'launcher.mjs', 'crew-model.mjs', 'crew-icons.mjs', 'crew-messages.mjs', 'crew-editor.mjs', 'crew-library.mjs',
                 'crew-panel.mjs', 'panel.mjs', 'backend.mjs', 'crew-titles.mjs', 'crew-host.mjs', 'crew-compact.mjs', 'crew-cli.mjs', 'crew-executors.mjs', 'crew-subfeatures.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
                 'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md') +
                 @($manifest.icon) + @($manifest.screenshots)

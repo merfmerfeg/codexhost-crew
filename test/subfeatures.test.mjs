@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { activate } from '../backend.mjs';
 import { crewConfiguration, currentCrewLibrary, defaultCrewLibrary } from '../crew-library.mjs';
 import { checkedCrewPlan, crewSteps } from '../crew-model.mjs';
+import { incomingMessages } from '../crew-messages.mjs';
 import { renderCrewPanel } from '../crew-panel.mjs';
 import { featureFiles, writeJson } from '../state.mjs';
 
@@ -112,6 +113,7 @@ for (const parallel of [false, true]) {
     assert.equal(sent[sent.indexOf('--parent-thread') + 1], 'root-fixture');
     assert.equal(sent[sent.indexOf('--watch') + 1], 'true');
     assert.match(sent[sent.indexOf('--task') + 1], /part-read/);
+    assert.equal(incomingMessages(sent[sent.indexOf('--task') + 1]).entries[0].thread, 'root-fixture');
     assert.deepEqual(await dispatch(1), { thread: 'child-1', resumed: true });
     assert.equal((await readFile(path.join(workspaces[1], 'calls.jsonl'), 'utf8')).trim().split('\n').length, 1);
     const selected = await cli('child-1', 'part-read', 1);
@@ -130,6 +132,7 @@ for (const parallel of [false, true]) {
     const notices = (await readFile(path.join(dir, 'notifications.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     assert.equal(notices.length, parallel ? 4 : 3);
     assert.ok(notices.every(args => args[1] === 'root-fixture' && args[args.indexOf('--mailbox') + 1] === 'true'));
+    assert.ok(notices.every(args => /^child-[123]$/.test(incomingMessages(args[args.indexOf('--message') + 1]).entries[0].thread)));
     const after = await root('progress', null, { kind: 'running', step: 'cleanup', completed: [] });
     assert.deepEqual(after.completed, ['1/development', '2/development', '3/development']);
     assert.deepEqual((await panel()).parts.map(part => part.progress.kind), ['done', 'done', 'done']);

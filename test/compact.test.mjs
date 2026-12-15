@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compactExecutor } from '../crew-compact.mjs';
 import { launchExecutor, readExecutor, registerExecutor } from '../crew-executors.mjs';
+import { crewMessage } from '../crew-messages.mjs';
 import { crewRoleTaskNames } from '../crew-model.mjs';
 import { featureFiles, readJson, writeJson } from '../state.mjs';
 
@@ -1415,10 +1416,10 @@ test('the packaged helper launches, follows up and compacts end to end', async (
     const retry = await execute(process.execPath, launchArgs, { env });
     assert.deepEqual(JSON.parse(String(retry.stdout)), launchedResult);
     assert.equal(executeCalls(fixture.host).length, 0);
-    // An ordinary Host message adds context, without invoking the assignment helper.
+    // A note carries its sender without invoking the assignment helper.
     const note = 'One more constraint for the current work.';
-    await execute(process.execPath, [process.env.CODEXHOST_CLI_PATH, 'thread', 'send', 'executor-thread', '--message', note,
-      '--watch', 'true', '--format', 'json'], { env: { ...env, FAKE_CLI_SEND_TURN: 'info-turn' } });
+    await execute(process.execPath, [helper, 'send-message', '--thread', 'executor-thread', '--task', note, '--watch'],
+      { env: { ...env, FAKE_CLI_SEND_TURN: 'info-turn' } });
     fixture.host.state.turns.unshift({ id: 'info-turn', status: 'completed', items: [{ type: 'userMessage', itemId: 'info', text: note }] });
     assert.equal(executeCalls(fixture.host).length, 0);
 
@@ -1448,8 +1449,10 @@ test('the packaged helper launches, follows up and compacts end to end', async (
     const starts = calls.filter(({ command, sub }) => command === 'delegate' && sub === 'start');
     const sends = calls.filter(({ command, sub }) => command === 'thread' && sub === 'send');
     assert.equal(starts.length, 1);
-    assert.equal(starts[0].task, [rolePrompt, stagePrompt, task].join('\n\n'));
-    assert.deepEqual(sends.map(({ args }) => args[args.indexOf('--message') + 1]), [note, 'follow up', cleanupTask]);
+    assert.equal(starts[0].task, crewMessage('coordinator-thread', [rolePrompt, stagePrompt, task].join('\n\n')));
+    assert.deepEqual(sends.map(({ args }) => args[args.indexOf('--message') + 1]),
+      [note, 'follow up', cleanupTask].map(body => crewMessage('coordinator-thread', body)));
+    assert.ok(sends[0].args.includes('--mailbox'));
   } finally {
     await fixture.close();
   }
@@ -1598,7 +1601,7 @@ test('thread send uses the positional thread id, and the old --thread form is re
     const sends = calls.filter((c) => c.command === 'thread' && c.sub === 'send');
     assert.equal(sends.length, 1);
     // The installed CLI takes the thread positionally; --thread is not a valid option.
-    assert.deepEqual(sends[0].args, ['thread', 'send', 'executor-thread', '--message', 'second', '--watch', 'true', '--format', 'json']);
+    assert.deepEqual(sends[0].args, ['thread', 'send', 'executor-thread', '--message', crewMessage('coordinator-thread', 'second'), '--watch', 'true', '--format', 'json']);
     // The stub rejects the old --thread form the same way the installed CLI does.
     const stubPath = path.join(fixture.dir, 'host-cli-stub.mjs');
     let error;
@@ -1630,7 +1633,7 @@ test('launch-executor passes the saved model, thinking, and workspace', async ()
     const resolvedWorkspace = await realpath(fixture.workspace);
     const roleTaskName = (crewRoleTaskNames(fixture.feature.crew) ?? {}).developer;
     const taskFile = starts[0].args[starts[0].args.indexOf('--task-file') + 1];
-    assert.equal(starts[0].task, 'first');
+    assert.equal(starts[0].task, crewMessage('coordinator-thread', 'first'));
     await assert.rejects(readFile(taskFile), { code: 'ENOENT' });
     assert.deepEqual(starts[0].args, [
       'delegate', 'start',
@@ -1914,7 +1917,7 @@ test('a different stage after a lost launch sends to the recovered child and upd
       const sends = calls.filter((c) => c.command === 'thread' && c.sub === 'send');
       assert.equal(starts.length, 0);
       assert.equal(sends.length, 1);
-      assert.deepEqual(sends[0].args, ['thread', 'send', 'executor-thread', '--message', 'clean up', '--watch', 'true', '--format', 'json']);
+      assert.deepEqual(sends[0].args, ['thread', 'send', 'executor-thread', '--message', crewMessage('coordinator-thread', 'clean up'), '--watch', 'true', '--format', 'json']);
     } finally {
       delete process.env.FAKE_CLI_SEND_TURN;
     }

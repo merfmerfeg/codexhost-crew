@@ -1,3 +1,9 @@
+# Crew 1.4.3
+
+- The provider picker displays CodexHost's harness icons in the Web app and standalone shell.
+- The active stage marker and its progress segment use the same blue.
+- Incoming Crew messages show the sender's harness icon, chat title, and an **Open session** link above the message.
+
 # Crew 1.4.2
 
 - Crew opens the coordinator chat with a local title and generates a refined title in the background. A slow Host response no longer holds the launch RPC open.

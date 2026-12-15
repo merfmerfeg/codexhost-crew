@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { hostCommand } from './crew-cli.mjs';
+import { crewMessage } from './crew-messages.mjs';
 import { crewRoleTaskNames } from './crew-model.mjs';
 import { readJson, threadId, writeJson } from './state.mjs';
 
@@ -140,9 +141,9 @@ export async function registerExecutor(feature, { receipt, role, stage, parent }
 
 // Send a follow-up to the role thread. The installed Host CLI takes the thread positionally
 // (`thread send <thread>`), not as a `--thread` option. Returns the started receipt.
-async function sendToRoleThread(dataDir, resolvedWorkspace, threadId, task) {
+async function sendToRoleThread(dataDir, resolvedWorkspace, threadId, task, parent) {
   return await hostCommand(dataDir, resolvedWorkspace, [
-    'thread', 'send', threadId, '--message', task, '--watch', 'true', '--format', 'json',
+    'thread', 'send', threadId, '--message', crewMessage(parent, task), '--watch', 'true', '--format', 'json',
   ]);
 }
 
@@ -151,7 +152,7 @@ async function sendAssignment(feature, { threadId, role, stage, task, parent, da
     if (compaction?.status === 'busy' || compaction?.status === 'uncertain') {
       return { threadId, resumed: true, turnId: null, status: compaction.status, compaction };
     }
-    const receipt = await sendToRoleThread(dataDir, resolvedWorkspace, threadId, task);
+    const receipt = await sendToRoleThread(dataDir, resolvedWorkspace, threadId, task, parent);
     await registerExecutor(feature, { receipt, role, stage, parent });
     return { threadId, resumed: true, turnId: receipt.turnId, status: receipt.status, watch: receipt.watch,
       ...(compaction ? { compaction } : {}) };
@@ -286,7 +287,7 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
   const firstTask = [rolePrompt, entry.prompt, task]
     .filter((part) => typeof part === 'string' && part.trim())
     .join('\n\n');
-  const taskText = firstTask + '\r\n'; // Host removes one trailing line ending from task files.
+  const taskText = crewMessage(parent, firstTask) + '\r\n'; // Host removes one trailing line ending from task files.
   if (Buffer.byteLength(taskText) > 256 * 1024) {
     throw new Error('The initial task and saved prompts exceed the Host task-file limit of 256 KiB.');
   }

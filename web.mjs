@@ -1,6 +1,7 @@
 import { activatePanel } from './panel.mjs';
 import { activateLauncher } from './launcher.mjs';
 import { renderCrewPanel } from './crew-panel.mjs';
+import { showCrewMessages } from './crew-messages.mjs';
 
 export function activate(api) {
   if (!api.session) return;
@@ -8,7 +9,9 @@ export function activate(api) {
   const tabs = api.rightSidebar?.registerTab ? activateCrewTabs(api) : null;
   const stopPanel = tabs ? tabs.dispose : activateLegacyPanel(api);
   const stopLauncher = api.navigate?.openThread ? activateLauncher(api, tabs?.afterLaunch) : null;
+  const stopMessages = showCrewMessages(api);
   return () => {
+    stopMessages();
     stopLauncher?.();
     stopPanel();
   };

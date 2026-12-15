@@ -1,5 +1,5 @@
 import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, checkedCrewPlan } from './crew-model.mjs';
-import { crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
+import { crewHarnessIcon, crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
 import { openCrewEditor } from './crew-editor.mjs';
 import { crewConfiguration, crewPresetNameKey, defaultCrewLibrary } from './crew-library.mjs';
 
@@ -159,21 +159,12 @@ export function activateLauncher(api, afterLaunch) {
   refreshContext();
 
   const providerPresentation = (id) => api.harnesses?.describe?.(id);
-  const providerName = (id) => providerPresentation(id)?.name ?? (id === 'codex' ? 'Codex' : id);
+  const providerName = (id, presentation = providerPresentation(id)) => presentation?.name ?? (id === 'codex' ? 'Codex' : id);
   function providerLabel(id, showId = false) {
-    const { icon, iconStyle } = providerPresentation(id) ?? {};
-    const vector = iconStyle?.vector;
-    let glyph = crewIcon('terminal');
-    if (vector?.paths?.length) {
-      glyph = '<svg aria-hidden="true" viewBox="' + html(vector.viewBox) + '" fill="' + html(vector.color) + '">'
-        + vector.paths.map(({ d, fill, fillRule }) => '<path d="' + html(d) + '"'
-          + (fill ? ' fill="' + html(fill) + '"' : '') + (fillRule ? ' fill-rule="' + html(fillRule) + '"' : '') + '/>').join('')
-        + '</svg>';
-    } else if (/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/u.test(icon ?? '')) {
-      glyph = '<img alt="" src="' + icon + '">';
-    }
+    const presentation = providerPresentation(id) ?? {};
+    const glyph = crewHarnessIcon(presentation, location.href);
     return '<span class="cc-provider-label"><span class="cc-provider-icon" aria-hidden="true">' + glyph + '</span><span>'
-      + html(providerName(id)) + (showId ? '<small>' + html(id) + '</small>' : '') + '</span></span>';
+      + html(providerName(id, presentation)) + (showId ? '<small>' + html(id) + '</small>' : '') + '</span></span>';
   }
   const availableProvider = (id) => {
     const info = providerInfo.get(id);

@@ -14,7 +14,8 @@ import { checkedChoices, crewLaunchDirectory, featureFiles, readProgress, readJs
 const run = promisify(execFile);
 const launchStatusLifetime = 10 * 60_000;
 const coordinatorSources = [
-  'crew-model.mjs', 'crew-host.mjs', 'crew-titles.mjs', 'crew-compact.mjs', 'crew-cli.mjs', 'crew-executors.mjs', 'crew-subfeatures.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
+  'crew-model.mjs', 'crew-host.mjs', 'crew-titles.mjs', 'crew-compact.mjs', 'crew-cli.mjs', 'crew-executors.mjs', 'crew-subfeatures.mjs',
+  'crew-icons.mjs', 'crew-messages.mjs', 'state.mjs', 'tools/feature.mjs', 'skill/crew/subfeatures.md',
   'skill/crew/SKILL.md', 'skill/crew/host-panel.md', 'skill/crew/stages.md',
 ];
 

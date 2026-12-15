@@ -3,9 +3,51 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { crewHarnessIcon, crewIcon } from '../crew-icons.mjs';
+import { crewMessage, incomingMessages } from '../crew-messages.mjs';
 import { checkedChoices, parseJournal, progressSnapshot, progressView, readProgress, roles, selectedChoices, threadId, writeJson } from '../state.mjs';
 
 import { activate as activateWeb } from '../web.mjs';
+
+test('Crew renders harness images served by CodexHost without accepting external image URLs', () => {
+  const page = 'http://127.0.0.1:4400/host/';
+  const codex = 'http://127.0.0.1:4400/host/harness-icons/codex';
+  assert.equal(crewHarnessIcon({ icon: codex }, page), '<img alt="" src="' + codex + '">');
+  assert.equal(crewHarnessIcon({ icon: 'harness-icons/claude-code' }, page),
+    '<img alt="" src="http://127.0.0.1:4400/host/harness-icons/claude-code">');
+  const inline = 'data:image/png;base64,AA==';
+  assert.equal(crewHarnessIcon({ icon: inline }, page), '<img alt="" src="' + inline + '">');
+  assert.equal(crewHarnessIcon({ icon: 'https://example.com/harness-icons/claude-code' }, page), crewIcon('terminal'));
+  assert.equal(crewHarnessIcon({ icon: 'javascript:alert(1)' }, page), crewIcon('terminal'));
+});
+
+test('Crew uses its active progress color for the stage marker ring and center', () => {
+  const marker = crewIcon('active');
+  assert.match(marker, /stroke="var\(--crew-progress-active\)"/);
+  assert.match(marker, /fill="var\(--crew-progress-active\)"/);
+});
+
+test('Crew shows explicit notes and attributes each message of a combined Host mailbox delivery', () => {
+  const body = 'Proposal\n\nSee https://example.com/report.';
+  const direct = crewMessage('fixture-coordinator', body);
+  assert.equal(incomingMessages('A normal user message'), null);
+  assert.throws(() => crewMessage('invalid/thread', body), /sending thread/);
+  assert.equal(incomingMessages(direct).entries[0].thread, 'fixture-coordinator');
+  const tail = "[codexhost thread watch] Read each Thread's result, then continue your task:\n- [Tester](thread://tester): completed";
+  const batch = [
+    '[codexhost mailbox] Messages sent to you while you were busy, oldest first:',
+    '--- From [Coordinator](thread://fixture-coordinator), sent 3s ago ---\n' + direct,
+    '--- From [Reviewer](thread://fixture-reviewer), sent 2s ago ---\nPlease review the last commit.',
+    tail,
+  ].join('\n\n');
+  const parsed = incomingMessages(batch);
+  assert.deepEqual(parsed.entries.map(({ thread, title }) => [thread, title]), [
+    ['fixture-coordinator', 'Coordinator'], ['fixture-reviewer', 'Reviewer'],
+  ]);
+  assert.deepEqual(parsed.entries.map(({ start, end }) => batch.slice(start, end).trim()), [body, 'Please review the last commit.']);
+  assert.equal(batch.slice(parsed.tail.start, parsed.tail.end), tail);
+  assert.equal(incomingMessages(tail), null);
+});
 
 test('Crew opens only for the active coordinator and respects a closed tab on later visits', async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

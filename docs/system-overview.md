@@ -38,6 +38,8 @@ Executor registrations and compaction records live under `crew-state/<run-id>/`,
 
 The coordinator requests a one-time Host notification when it assigns work to a role or sends a follow-up. While the role works, the stage stays active and the coordinator can end its turn. The Host wakes the coordinator when the role stops or needs input. The coordinator reads the role's thread before recording a verdict or moving on.
 
+In CodexHost Web and the standalone shell, assignments, subfeature handoffs, and attributed mailbox messages appear in cards. Each card shows the sender's harness icon and chat title with an **Open session** link. The transcript retains the original input for the Host's copy and edit actions. Use the helper's `send-message` command for additional notes that should show their sender. The helper uses the current thread as the sender and queues the note if the recipient is busy.
+
 Stage IDs stay stable across runs. A stage repeated for a subfeature uses its one-based index, such as `2/review`. Shared stages use their unprefixed IDs. The coordinator keeps a human-readable `status.md` and writes structured progress to `status.json` through the [helper](../tools/feature.mjs). The current progress schema uses `version: 2`.
 
 After confirmation, Crew follows the project's report layout. By default it keeps each run under `features/YYYY-MM-DD-<slug>/` with its journal, shared plan, and reports for the stages that run. For example, Code review writes `05-review.md`, and Testing writes `06-test-report.md`. Split runs keep repeated-stage reports in numbered subfeature folders. See the [default report layout](../skill/crew/stages.md#run-records).

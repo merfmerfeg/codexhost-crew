@@ -77,7 +77,7 @@ export const crewRoleIcons = [
 ];
 const states = {
   done: '<circle cx="8" cy="8" r="7" fill="var(--crew-done)"/><path d="m5 8.2 2 2 4-4.2" fill="none" stroke="var(--crew-on-status)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  active: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-accent)" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="var(--crew-accent)"/>',
+  active: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-progress-active)" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="var(--crew-progress-active)"/>',
   queued: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-text-3)" stroke-width="1.5"/>',
   rework: '<circle cx="8" cy="8" r="7" fill="var(--crew-warn)"/><path d="M11 11V9.5A2.5 2.5 0 0 0 8.5 7H5M7 4.8 4.8 7 7 9.2" fill="none" stroke="var(--crew-on-status)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
   waiting: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--crew-warn)" stroke-width="1.5"/><path d="M8 4.8v4m0 2.4h.01" stroke="var(--crew-warn)" stroke-width="1.5" stroke-linecap="round"/>',
@@ -93,6 +93,28 @@ export function crewIcon(name, size = 16) {
 export const html = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character]));
+
+export function crewHarnessIcon(presentation, pageUrl) {
+  const { icon, iconStyle } = presentation ?? {};
+  const vector = iconStyle?.vector;
+  if (vector?.paths?.length) {
+    return '<svg aria-hidden="true" viewBox="' + html(vector.viewBox) + '" fill="' + html(vector.color) + '">'
+      + vector.paths.map(({ d, fill, fillRule }) => '<path d="' + html(d) + '"'
+        + (fill ? ' fill="' + html(fill) + '"' : '') + (fillRule ? ' fill-rule="' + html(fillRule) + '"' : '') + '/>').join('')
+      + '</svg>';
+  }
+  if (typeof icon === 'string' && icon) {
+    if (/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/u.test(icon)) {
+      return '<img alt="" src="' + html(icon) + '">';
+    }
+    const url = URL.parse(icon, pageUrl);
+    if (url && ['http:', 'https:'].includes(url.protocol) && url.origin === new URL(pageUrl).origin
+      && !url.username && !url.password) {
+      return '<img alt="" src="' + html(url.href) + '">';
+    }
+  }
+  return crewIcon('terminal');
+}
 
 export function crewMeter(levels, level) {
   const active = levels.indexOf(level);
