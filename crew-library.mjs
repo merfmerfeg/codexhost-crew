@@ -1,5 +1,5 @@
 import { crewRoleIcons } from './crew-icons.mjs';
-import { crewGroups, crewModelChoice, crewRoles, crewStages } from './crew-model.mjs';
+import { crewGroups, crewIterationLimit, crewModelChoice, crewRoles, crewStages } from './crew-model.mjs';
 
 export const crewLabelLimit = 32;
 
@@ -122,7 +122,7 @@ export function crewConfiguration(input, library) {
     const choice = crewModelChoice(input.team?.[role]);
     if (choice) team[role] = choice;
   }
-  return { assignments, enabledRoles, split: input?.split === true, parallel, team };
+  return { assignments, enabledRoles, split: input?.split === true, parallel, maxIterations: crewIterationLimit(input?.maxIterations), team };
 }
 
 export const crewPresetNameKey = (label) => typeof label === 'string' ? label.trim().normalize('NFC').toLowerCase() : '';

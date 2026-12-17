@@ -83,7 +83,7 @@
   --crew-subfeature-row-h: 36px;     /* строка подфичи в окне запуска */
   --crew-plan-row-h: 32px;           /* строка плана на панели */
   --crew-plan-nested-indent: 36px;   /* этапы внутри подфичи */
-  --crew-role-tag-w: 84px;
+  --crew-role-tag-w: 104px;
   --crew-role-indent: 28px;
   --crew-role-editor-indent: 44px;   /* флажок 20 + 12 + 12 */
 
@@ -306,6 +306,12 @@
 .cc-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-role-chip:disabled { color: var(--crew-text-disabled); background: transparent; }
 button.cc-role-chip:not(:disabled) { cursor: pointer; }
+.cc-iterations { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.cc-iterations label { display: inline-flex; align-items: center; gap: 8px; }
+.cc-iterations .cc-input { width: 68px; padding-inline: 8px; }
+.cc-iterations .cc-input:disabled { background: var(--crew-field-disabled); color: var(--crew-text-disabled); }
+.cc-iterations small { flex-basis: 100%; }
+.cc-iterations:has(:invalid) small { color: var(--crew-error); }
 .cc-toggle-row { display: flex; align-items: flex-start; gap: 12px; }
 .cc-parallel { margin-inline-start: 20px; }
 .cc-parallel[hidden] { display: none; }
@@ -511,7 +517,9 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-role.cc-off b { color: var(--crew-text-3); font-weight: 400; }
 .cc-role.cc-off .cc-role-title small, .cc-role.cc-off .cc-role-title svg { color: var(--crew-text-disabled); }
 .cc-role-model { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 0 28px; overflow-wrap: anywhere; }
-.cc-role-model small { display: inline-grid; place-items: center; width: var(--crew-role-tag-w); min-height: 20px; flex: none; border: 1px solid var(--crew-stroke); border-radius: 4px; background: var(--crew-btn-secondary); color: var(--crew-text-2); }
+.cc-role-model small { display: inline-flex; justify-content: center; width: var(--crew-role-tag-w); min-height: 20px; flex: none; padding-inline: 4px; border: 1px solid var(--crew-stroke); border-radius: 4px; background: var(--crew-btn-secondary); color: var(--crew-text-2); }
+.cc-role-model .cc-provider-label { gap: 4px; }
+.cc-role-model .cc-provider-icon { width: 14px; height: 14px; }
 .cc-role-editor { padding: 0 12px 16px var(--crew-role-editor-indent); display: flex; flex-direction: column; gap: 16px; }
 .cc-role-editor > small { margin-top: -11px; }
 .cc-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }

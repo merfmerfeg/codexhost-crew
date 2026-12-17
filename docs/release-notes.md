@@ -1,3 +1,8 @@
+# Crew 1.4.4
+
+- Collapsed roles in **Team** show the provider icon beside the selected model.
+- In **Task**, set **Max iterations** or choose **As many as needed**. The limit applies separately to each subfeature. Presets and **Same as last run** keep your choice.
+
 # Crew 1.4.3
 
 - The provider picker displays CodexHost's harness icons in the Web app and standalone shell.

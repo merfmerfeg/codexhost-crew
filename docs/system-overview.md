@@ -6,6 +6,10 @@
 
 ## Roles and stages
 
+In **Task**, **Max iterations** limits the number of rounds for the task or for each subfeature separately. The first attempt is round 1. Each return to fix a failed review, test or custom check starts another round. If a check still fails in the last round, the coordinator asks you how to proceed. **As many as needed** lets the crew keep fixing and checking until the checks pass. Decisions about scope, conflicts and approvals still come to you.
+
+The run plan, saved presets and **Same as last run** store `maxIterations` as a positive integer or `null` for unlimited rounds. The default is 3, including for older presets. Each subfeature coordinator receives the limit through `part-read`.
+
 **Split into subfeatures** assigns a dedicated coordinator and role chats to each approved item. By default the main coordinator dispatches one item at a time. **Run subfeatures in parallel when possible** also enables the main architect in Team. The architect assesses dependencies, shared files, contracts and integration order, then recommends groups. Each group finishes before the next one starts. Concurrent items use separate workspaces. The built-in **Architecture review** stage is available alongside Code review and Testing and is selected in Large feature.
 
 Open **Edit roles** in **Team** to customize a role's name, icon, and prompt or add a role. Open **Edit stages** in **Stages** to choose a default role, run group, and prompt. Drag stages to reorder them. Use **Alt+Up** or **Alt+Down** to move a stage within its group, or change **Runs** to move it between groups. Acceptance belongs to the user and always runs last when selected.
@@ -18,7 +22,7 @@ In 1.1.4, saved built-in prompts that still match the previous defaults take the
 
 ## Launch and storage
 
-The launcher shows its working directory and the Host icons of providers with available models. **Launch crew** starts a separate coordinator chat with a short title from the task description. When the Host can generate a title, Crew updates the chat and panel in the background. An existing coordinator chat keeps its title. The local title and slug are saved with the plan, and retrying the same request reuses its launch ID and receipt.
+The launcher shows the working directory and the Host provider icons in the picker and beside selected models in **Team**. **Launch crew** starts a separate coordinator chat with a short title from the task description. When the Host can generate a title, Crew updates the chat and panel in the background. An existing coordinator chat keeps its title. The local title and slug are saved with the plan, and retrying the same request reuses its launch ID and receipt.
 
 For a separate coordinator chat, Crew sends the confirmed scope and subfeature names to CodexHost's title generator on the first Development step. It uses the original task description as a fallback if the coordinator has not supplied the confirmed scope. Runs without Development use the first running step. Crew updates a title it assigned and preserves user renames. The run slug stays fixed. Each new child chat uses its selected role name and model ID, for example `Reviewer · gpt-6.2-sol`. [CodexHost title generation](https://github.com/BytePioneer-AI/codex-host/blob/main/packages/web-server/src/ch-thread-titles.ts)
 

@@ -2,6 +2,15 @@ export const crewAttachmentLimit = 12;
 export const crewAttachmentBytes = 32 * 1024 * 1024;
 export const crewAttachmentChunk = 512 * 1024;
 export const crewTitlePrefix = 'Crew · ';
+export const defaultMaxIterations = 3;
+
+// Missing in older plans and presets. Only an explicit null removes the limit.
+export function crewIterationLimit(value = defaultMaxIterations) {
+  if (value !== null && (!Number.isSafeInteger(value) || value < 1)) {
+    throw new Error('Max iterations must be a positive whole number.');
+  }
+  return value;
+}
 
 export const crewRoles = [
   { id: 'researcher', label: 'Researcher' },
@@ -135,6 +144,7 @@ export function checkedCrewPlan(input, library) {
   }
   const name = text(input.name, 100) || crewName(description);
   return { name, slug: crewSlug(name), description, split, subfeatures: split ? crewSubfeatures(input.subfeatures) : [], stages, enabledRoles, team,
+    maxIterations: crewIterationLimit(input.maxIterations),
     ...(split && (library || typeof input.parallel === 'boolean') ? { subfeatureCoordinators: true, parallel } : {}),
     ...(library ? { roles: roles.filter(({ id }) => enabledRoles.includes(id)).map((role) => ({ ...role })) } : {}) };
 }
@@ -155,7 +165,8 @@ export function crewSteps(plan) {
 export function crewSnapshot(plan, input, previous, time = new Date().toISOString()) {
   const active = input?.kind === 'running' || input?.kind === 'waiting';
   if (!active && !['done', 'stopped'].includes(input?.kind)) throw new Error('Invalid Crew run state.');
-  const keys = crewSteps(plan).map(({ key }) => key);
+  const steps = crewSteps(plan);
+  const keys = steps.map(({ key }) => key);
   const step = active ? input.step : null;
   const awaitingSplit = input.kind === 'waiting' && step === 'split' && plan.split && !plan.subfeatures.length;
   const coordinating = step === 'subfeatures' && plan.subfeatureCoordinators && plan.subfeatures.length;
@@ -166,7 +177,6 @@ export function crewSnapshot(plan, input, previous, time = new Date().toISOStrin
     throw new Error('Use step keys from the current Crew plan.');
   }
   const completed = keys.filter((key) => key !== step && input.completed.includes(key));
-  const round = active && Number.isInteger(input.round) && input.round > 0 ? input.round : active ? 1 : null;
   let rework = null;
   if (active && input.rework) {
     if (!keys.includes(input.rework.from)) throw new Error('Choose the step returning for rework.');
@@ -175,6 +185,18 @@ export function crewSnapshot(plan, input, previous, time = new Date().toISOStrin
   const waiting = text(input.waiting, 300);
   const summary = text(input.summary, 2500);
   const prior = previous?.version === 2 ? previous : null;
+  const currentStep = steps.find(entry => entry.key === step);
+  const priorStep = steps.find(entry => entry.key === prior?.step);
+  const sameCycle = currentStep && priorStep && currentStep.subfeature === priorStep.subfeature
+    && currentStep.group === priorStep.group && prior.kind === 'running';
+  // Only leaving a failed check increments the round. Replaying a progress update keeps it.
+  const returning = sameCycle && rework && prior.step === rework.from && step !== prior.step;
+  const minimumRound = sameCycle ? prior.round + (returning ? 1 : 0) : 1;
+  const round = active ? Math.max(minimumRound, Number.isSafeInteger(input.round) ? input.round : 1) : null;
+  const limit = crewIterationLimit(plan.maxIterations);
+  if (input.kind === 'running' && limit !== null && round > limit) {
+    throw new Error('Iteration limit reached. Record waiting on the failed check and ask before starting another cycle.');
+  }
   const facts = Array.isArray(input.facts) ? input.facts.slice(0, 12).map(({ label, value }) => ({
     label: text(label, 80), value: text(value, 300),
   })).filter(({ label, value }) => label && value) : [];

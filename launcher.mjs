@@ -1,4 +1,4 @@
-import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, checkedCrewPlan } from './crew-model.mjs';
+import { crewAttachmentBytes, crewAttachmentChunk, crewAttachmentLimit, crewGroups, crewPresets, checkedCrewPlan, defaultMaxIterations } from './crew-model.mjs';
 import { crewHarnessIcon, crewIcon, crewLevel, crewMeter, html } from './crew-icons.mjs';
 import { openCrewEditor } from './crew-editor.mjs';
 import { crewConfiguration, crewPresetNameKey, defaultCrewLibrary } from './crew-library.mjs';
@@ -37,6 +37,11 @@ export function activateLauncher(api, afterLaunch) {
           <div class="cc-attachments">${button('cc-text-button', 'attach', crewIcon('attach') + 'Attach')}<span class="cc-files"></span></div>
           <small class="cc-attachment-note" role="status" hidden></small>
           <input type="file" class="cc-file-input" multiple hidden></div>
+        <div class="cc-iterations">
+          <label>Max iterations <input class="cc-input" type="number" name="maxIterations" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" required aria-describedby="crew-iteration-hint"></label>
+          <label><input type="checkbox" class="cc-check" name="unlimited">As many as needed</label>
+          <small id="crew-iteration-hint"></small>
+        </div>
         <label class="cc-toggle-row"><input type="checkbox" class="cc-switch" name="split"><span>Split into subfeatures
           <small class="cc-split-hint"></small></span></label>
         <label class="cc-toggle-row cc-parallel" hidden><input type="checkbox" class="cc-switch" name="parallel"><span>Run subfeatures in parallel when possible
@@ -60,6 +65,9 @@ export function activateLauncher(api, afterLaunch) {
   const editorRoot = dialog.querySelector('.cc-editor');
   const body = dialog.querySelector('.cc-dialog-body');
   const taskField = form.elements.namedItem('description');
+  const iterationsField = form.elements.namedItem('maxIterations');
+  const unlimitedField = form.elements.namedItem('unlimited');
+  const iterationHint = dialog.querySelector('#crew-iteration-hint');
   const splitField = form.elements.namedItem('split');
   const parallelField = form.elements.namedItem('parallel');
   const subfeatures = dialog.querySelector('.cc-subfeatures');
@@ -191,19 +199,30 @@ export function activateLauncher(api, afterLaunch) {
     return { harness, model: model.id, thinking: model.thinking.includes(provider.defaultThinking) ? provider.defaultThinking : model.thinking[0] ?? '' };
   }
 
+  function setIterations(limit) {
+    unlimitedField.checked = limit === null;
+    iterationsField.disabled = unlimitedField.checked;
+    iterationsField.value = limit ?? defaultMaxIterations;
+  }
+
   function updateSummary() {
     const count = pieces.filter((part) => part.trim()).length;
     dialog.querySelector('.cc-narrow-heading').textContent =
       splitField.checked && count ? count + ' subfeatures' : '';
     dialog.querySelector('.cc-split-hint').textContent = 'Each subfeature gets its own coordinator. Leave the list empty to request a split'
       + (Object.hasOwn(assignments, 'research') ? ' after research.' : '.');
+    const invalidLimit = !unlimitedField.checked && !iterationsField.validity.valid;
+    iterationHint.textContent = invalidLimit ? 'Enter a whole number of 1 or more.'
+      : unlimitedField.checked ? 'Crew repeats fixes and checks until they pass.'
+      : (splitField.checked ? 'Each subfeature has its own limit. ' : '') + 'If checks still fail at the limit, Crew asks how to proceed.';
     const summary = dialog.querySelector('.cc-summary');
     summary.innerHTML = seq().length + ' stages · ' + activeRoles().length + ' roles'
       + (splitField.checked && count ? ' · ' + count + ' subfeatures' : '')
-      + '<span>' + html(libraryProblem || status || (coordinatorThread ? 'Uses this chat as coordinator' : 'Opens a new thread')) + '</span>';
-    submit.disabled = !libraryReady || pending || readingFiles || (!coordinatorThread && !taskField.value.trim()) || !seq().length
+      + '<span>' + html(libraryProblem || status || (invalidLimit ? 'Check Max iterations in Task'
+        : coordinatorThread ? 'Uses this chat as coordinator' : 'Opens a new thread')) + '</span>';
+    submit.disabled = !libraryReady || pending || invalidLimit || readingFiles || (!coordinatorThread && !taskField.value.trim()) || !seq().length
       || library.roles.some(({ id }) => needed(id) && !modelFor(team[id]));
-    form.querySelector('[data-do="save-preset"]').disabled = !libraryReady || pending;
+    form.querySelector('[data-do="save-preset"]').disabled = !libraryReady || pending || invalidLimit;
   }
 
   function drawTask() {
@@ -342,7 +361,7 @@ export function activateLauncher(api, afterLaunch) {
           + (!chosen ? '<small>Not needed · no stages</small>'
             : !active && model ? '<small class="cc-reasoning">' + levelContent(model, choice.thinking) + '</small>' : '')
           + crewIcon(active ? 'up' : 'down') + '</span>'
-          + (chosen && !active && choice ? '<span class="cc-role-model"><small>' + html(providerName(choice.harness)) + '</small>'
+          + (chosen && !active && choice ? '<span class="cc-role-model"><small>' + providerLabel(choice.harness) + '</small>'
             + html(model?.label ?? choice.model) + '</span>' : ''), 'data-id="' + id + '" aria-expanded="' + active + '"' + (chosen ? '' : ' disabled')) + '</div>'
         + (active && chosen ? '<div class="cc-role-editor">'
           + picker(id, 'provider', 'Provider', choice ? providerLabel(choice.harness) : 'Select provider', providerItems)
@@ -373,6 +392,7 @@ export function activateLauncher(api, afterLaunch) {
       : Object.fromEntries(library.stages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
     splitField.checked = saved?.split ?? base.split;
     parallelField.checked = splitField.checked && saved?.parallel === true;
+    setIterations(saved?.maxIterations);
     team = saved?.team ? { ...saved.team } : (team ?? {});
     preset = saved?.id ?? id;
     openRole = preferredOpenRole();
@@ -593,7 +613,11 @@ export function activateLauncher(api, afterLaunch) {
         option.hidden = !option.textContent.toLowerCase().includes(query);
       }
     } else {
-      if (control.dataset.part !== undefined) {
+      if (control === iterationsField || control === unlimitedField) {
+        iterationsField.disabled = unlimitedField.checked;
+        preset = 'custom';
+        drawStages();
+      } else if (control.dataset.part !== undefined) {
         pieces[Number(control.dataset.part)] = control.value;
         drawStages();
       }
@@ -633,6 +657,7 @@ export function activateLauncher(api, afterLaunch) {
   function configuration() {
     const enabledRoles = activeRoles();
     return { assignments: { ...assignments }, enabledRoles, split: splitField.checked, parallel: splitField.checked && parallelField.checked,
+      maxIterations: unlimitedField.checked ? null : iterationsField.valueAsNumber,
       team: Object.fromEntries(enabledRoles.filter((id) => team[id]).map((id) => [id, team[id]])) };
   }
 
@@ -732,6 +757,7 @@ export function activateLauncher(api, afterLaunch) {
         team = config.team;
         splitField.checked = config.split;
         parallelField.checked = config.parallel;
+        setIterations(config.maxIterations);
         preset = 'custom';
         openRole = preferredOpenRole();
         drawTask();

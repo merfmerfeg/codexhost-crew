@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { crewRoles, crewRoleTaskNames, crewSnapshot, crewSteps } from './crew-model.mjs';
+import { crewIterationLimit, crewRoles, crewRoleTaskNames, crewSnapshot, crewSteps } from './crew-model.mjs';
 import { readJson, threadId, writeJson } from './state.mjs';
 
 function directory(feature) {
@@ -138,6 +138,7 @@ export async function partContext(feature, index, caller, requestId) {
   const request = await registerPart(feature, index, caller, requestId);
   const stages = crewSteps(feature.crew).filter(s => s.subfeature === index);
   return { name: feature.crew.subfeatures[index - 1], ...request, stages, roles: feature.crew.roles ?? crewRoles,
+    maxIterations: crewIterationLimit(feature.crew.maxIterations),
     team: feature.crew.team, roleTaskNames: crewRoleTaskNames(feature.crew), journal: feature.journal,
     progress: await readJson(path.join(partDir(feature, index), 'progress.json')) };
 }

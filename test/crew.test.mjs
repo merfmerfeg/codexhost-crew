@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { activate } from '../backend.mjs';
-import { checkedCrewLibrary, defaultCrewLibrary, replaceCrewRole } from '../crew-library.mjs';
+import { checkedCrewLibrary, crewConfiguration, defaultCrewLibrary, replaceCrewRole } from '../crew-library.mjs';
 import { checkedCrewPlan, crewAttachmentChunk, crewFallbackName, crewPresets, crewRoleTaskNames, crewSnapshot, crewStages, crewSteps } from '../crew-model.mjs';
 import { startsCrewDevelopment } from '../crew-titles.mjs';
 
@@ -64,6 +64,45 @@ test('Crew runs a bug fix with exactly its four selected stages and three roles'
   assert.throws(() => crewSnapshot(plan, { kind: 'running', step: 'architecture', completed: [] }, null), /current Crew plan/);
 });
 
+test('iteration limits survive preset and last-run restoration, with three rounds for older plans', () => {
+  const library = defaultCrewLibrary();
+  const old = draft('bug');
+  assert.equal(checkedCrewPlan(old).maxIterations, 3);
+  assert.equal(crewConfiguration(old, library).maxIterations, 3);
+  for (const maxIterations of [1, 7, null]) {
+    const entry = { ...old, id: 'saved-abc', label: 'Rounds', maxIterations };
+    library.presets = [entry];
+    const [preset] = checkedCrewLibrary(library).presets;
+    const restored = crewConfiguration(JSON.parse(JSON.stringify(preset)), library);
+    assert.equal(restored.maxIterations, maxIterations);
+    assert.equal(checkedCrewPlan({ ...old, ...restored }, library).maxIterations, maxIterations);
+  }
+  for (const maxIterations of [0, -1, 1.5, '2', false, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => checkedCrewPlan({ ...old, maxIterations }), /Max iterations/);
+    assert.throws(() => crewConfiguration({ ...old, maxIterations }, library), /Max iterations/);
+  }
+});
+
+test('a failed check on the last round requires a decision before rework unless unlimited', () => {
+  const review = { kind: 'running', step: 'review', completed: ['development'] };
+  const fix = { kind: 'running', step: 'development', completed: [], rework: { from: 'review' } };
+  for (const maxIterations of [1, 3, 5]) {
+    const plan = checkedCrewPlan({ ...draft('bug'), maxIterations });
+    const last = crewSnapshot(plan, { ...review, round: maxIterations });
+    assert.throws(() => crewSnapshot(plan, { ...fix, round: maxIterations + 1 }, last), /Iteration limit/);
+    assert.throws(() => crewSnapshot(plan, fix, last), /Iteration limit/);
+    assert.throws(() => crewSnapshot(plan, { ...fix, round: 1 }, last), /Iteration limit/);
+    const waiting = crewSnapshot(plan, { ...review, kind: 'waiting', round: maxIterations, waiting: 'Continue?' }, last);
+    assert.equal(waiting.kind, 'waiting');
+    assert.equal(crewSnapshot(plan, { ...fix, round: 1 }, waiting).round, 1);
+  }
+  const unlimited = checkedCrewPlan({ ...draft('bug'), maxIterations: null });
+  const fourth = crewSnapshot(unlimited, fix, crewSnapshot(unlimited, { ...review, round: 3 }));
+  assert.equal(fourth.round, 4);
+  assert.equal(crewSnapshot(unlimited, fix, fourth).round, 4);
+  assert.equal(crewSnapshot(unlimited, review, fourth).round, 4);
+});
+
 test('Crew schedules shared stages once and repeats selected per-subfeature stages in order', () => {
   const plan = checkedCrewPlan(draft('large', ['Drafts queue', 'Sync conflict resolution']));
   assert.deepEqual(crewSteps(plan).map(({ key }) => key), [
@@ -76,6 +115,7 @@ test('Crew schedules shared stages once and repeats selected per-subfeature stag
   }, null, '2026-12-01T09:00:00.000Z');
   assert.deepEqual(state.completed, ['research', '1/testing']);
   assert.equal(state.rework.from, '2/review');
+  assert.equal(crewSnapshot(plan, { kind: 'running', step: '1/development', completed: [] }, state).round, 1);
   assert.equal(state.history.length, 1);
   assert.throws(() => checkedCrewPlan(draft('large', ['Same', 'same'])), /different name/);
 });
@@ -261,6 +301,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
       const claimed = await cli('claim', '--launch', requestId);
       assert.equal(claimed.crew.name, localName);
       assert.equal(claimed.crew.slug, 'offline-drafts-sync');
+      assert.equal(claimed.crew.maxIterations, null);
       assert.deepEqual(claimed.crew.subfeatures, []);
       assert.equal(claimed.crew.team.researcher.model, 'gpt-fixture');
       assert.equal(claimed.roleTaskNames[customRole.id], 'Accessibility tester · gpt-fixture');
@@ -295,6 +336,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     const initial = await migrate(imported);
     assert.deepEqual(await migrate(imported), initial);
     assert.equal(initial.presets[0].assignments.review, 'reviewer');
+    assert.equal(initial.presets[0].maxIterations, 3);
     const library = structuredClone(initial);
     library.roles.push(customRole);
     library.stages.splice(4, 0, customStage);
@@ -302,15 +344,17 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     assert.deepEqual(await readLibrary(), saved);
     await assert.rejects(saveLibrary(library), /changed in another window/);
     const presetResult = await handlers.get('saveCrewPreset')({
-      revision: saved.revision, entry: { ...draft('feature'), id: 'saved-abc', label: '  MY PRESET ' },
+      revision: saved.revision, entry: { ...draft('feature'), id: 'saved-abc', label: '  MY PRESET ', maxIterations: null },
     });
     assert.equal(presetResult.presetId, initial.presets[0].id);
     assert.equal(presetResult.library.presets.length, 1);
     assert.equal(presetResult.library.presets[0].label, 'MY PRESET');
     assert.equal(presetResult.library.presets[0].assignments.research, 'researcher');
+    assert.equal(presetResult.library.presets[0].maxIterations, null);
     saved = presetResult.library;
     const launch = launchAndWait(handlers);
     const plan = draft('large');
+    plan.maxIterations = saved.presets[0].maxIterations;
     plan.enabledRoles.push(customRole.id);
     plan.assignments[customStage.id] = customRole.id;
     plan.team[customRole.id] = selection;
@@ -378,6 +422,7 @@ test('launcher persists the Crew plan before submitting and the coordinator can 
     await cli('progress', '--data-json', JSON.stringify(development));
     assert.equal(hostCalls.length, 8);
     assert.deepEqual(started.crew.subfeatures, ['Drafts queue', 'Sync']);
+    assert.equal(started.crew.maxIterations, null);
     assert.equal(started.progress.step, 'subfeatures');
     assert.equal(started.progress.version, 2);
     assert.equal(started.crew.roles.find(({ id }) => id === customRole.id).prompt, customRole.prompt);

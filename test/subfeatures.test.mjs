@@ -42,7 +42,8 @@ for (const parallel of [false, true]) {
     const dir = await mkdtemp(path.join(await realpath(os.tmpdir()), 'crew-coordinators-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const data = path.join(dir, 'data');
-    const plan = checkedCrewPlan({ ...draft, parallel }, defaultCrewLibrary());
+    const maxIterations = parallel ? null : 2;
+    const plan = checkedCrewPlan({ ...draft, parallel, maxIterations }, defaultCrewLibrary());
     const journal = path.join(dir, 'status.md');
     await writeFile(journal, '# Synthetic run');
     await writeFile(path.join(dir, 'thread'), `
@@ -117,6 +118,10 @@ for (const parallel of [false, true]) {
     assert.deepEqual(await dispatch(1), { thread: 'child-1', resumed: true });
     assert.equal((await readFile(path.join(workspaces[1], 'calls.jsonl'), 'utf8')).trim().split('\n').length, 1);
     const selected = await cli('child-1', 'part-read', 1);
+    assert.equal(selected.maxIterations, maxIterations);
+    const fourth = report(1, { kind: 'running', step: '1/development', round: 4, completed: [] });
+    if (parallel) assert.equal((await fourth).round, 4);
+    else await assert.rejects(fourth, /Iteration limit/);
     assert.equal(selected.stages[0].key, '1/development');
     assert.equal(selected.team.developer.model, 'fixture');
     await assert.rejects(cli('child-2', 'part-read', 1), /different coordinator/);
