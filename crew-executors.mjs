@@ -5,14 +5,20 @@ import path from 'node:path';
 import { hostCommand } from './crew-cli.mjs';
 import { crewMessage } from './crew-messages.mjs';
 import { crewRoleTaskNames } from './crew-model.mjs';
+import { enabledSharedRoles, subfeatureScopeSegments } from './crew-subfeatures.mjs';
 import { readJson, threadId, writeJson } from './state.mjs';
 
 // Per-run executor registry. The coordinator records the role threads it launches so
 // compaction can verify positive membership against the Host and the saved run plan.
 function executorDir(feature) {
   if (!feature?.journal || !feature.runId) throw new Error('Bind the run before registering executors.');
-  const scope = feature.subfeatureIndex ? [String(feature.subfeatureIndex)] : [];
+  const scope = subfeatureScopeSegments(feature.subfeaturePath ?? (feature.subfeatureIndex ? String(feature.subfeatureIndex) : null));
   return path.join(path.dirname(feature.journal), 'crew-state', feature.runId, ...scope, 'executors');
+}
+
+function sharedExecutorDir(feature) {
+  if (!feature?.journal || !feature.runId) throw new Error('Bind the run before calling a shared role.');
+  return path.join(path.dirname(feature.journal), 'crew-state', feature.runId, 'shared-executors');
 }
 
 function executorFile(feature, threadId) {
@@ -139,6 +145,21 @@ export async function registerExecutor(feature, { receipt, role, stage, parent }
   });
 }
 
+function sharedRolesNotice(plan, currentRoleId) {
+  const others = enabledSharedRoles(plan).filter(({ id }) => id !== currentRoleId);
+  if (!others.length) return '';
+  const items = others.map(({ label, prompt }) => {
+    const summary = typeof prompt === 'string'
+      ? prompt.trim().replace(/\s+/g, ' ').slice(0, 220) : '';
+    return '- ' + label + (summary ? ': ' + summary : '');
+  });
+  return [
+    'Shared on-demand roles in this Crew run:',
+    ...items,
+    'Do not access or operate resources owned by these shared roles directly (for example via SSH, remote servers, or shared test stands). When you need an operation on them, stop and tell your coordinator the exact inputs needed; your coordinator will call the shared role and send the result back to you.',
+  ].join('\n');
+}
+
 // Send a follow-up to the role thread. The installed Host CLI takes the thread positionally
 // (`thread send <thread>`), not as a `--thread` option. Returns the started receipt.
 async function sendToRoleThread(dataDir, resolvedWorkspace, threadId, task, parent) {
@@ -148,11 +169,13 @@ async function sendToRoleThread(dataDir, resolvedWorkspace, threadId, task, pare
 }
 
 async function sendAssignment(feature, { threadId, role, stage, task, parent, dataDir, resolvedWorkspace, prepareAssignment }) {
+  const notice = sharedRolesNotice(feature.crew, role);
+  const body = notice ? [notice, task].join('\n\n') : task;
   async function send(compaction) {
     if (compaction?.status === 'busy' || compaction?.status === 'uncertain') {
       return { threadId, resumed: true, turnId: null, status: compaction.status, compaction };
     }
-    const receipt = await sendToRoleThread(dataDir, resolvedWorkspace, threadId, task, parent);
+    const receipt = await sendToRoleThread(dataDir, resolvedWorkspace, threadId, body, parent);
     await registerExecutor(feature, { receipt, role, stage, parent });
     return { threadId, resumed: true, turnId: receipt.turnId, status: receipt.status, watch: receipt.watch,
       ...(compaction ? { compaction } : {}) };
@@ -268,6 +291,8 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
   // in-flight launch. The stable request id makes a compatible retry correlateable at the
   // Host. A failed launch keeps the reservation pending so the outcome is never assumed
   // lost (fail closed); the coordinator removes it for an explicit retry.
+  const scopeTag = feature.subfeaturePath ? '-part-' + String(feature.subfeaturePath).replaceAll('.', '-')
+    : feature.subfeatureIndex ? '-part-' + feature.subfeatureIndex : '';
   const record = {
     runId: feature.runId,
     role,
@@ -275,16 +300,17 @@ export async function launchExecutor(feature, { stage, task, parent, dataDir, wo
     task,
     parent,
     workspace: resolvedWorkspace,
-    requestId: 'crew-' + feature.runId + (feature.subfeatureIndex ? '-part-' + feature.subfeatureIndex : '') + '-' + role,
+    requestId: 'crew-' + feature.runId + scopeTag + '-' + role,
     claimId: randomUUID(),
     at: new Date().toISOString(),
     threadId: null,
     turnId: null,
     receipt: null,
   };
-  // Keep the submitted task as the replay key. Add saved prompts only to the first send.
+  // Keep the submitted task as the replay key. Add saved prompts and shared-role notice to the first send.
   const rolePrompt = feature.crew.roles?.find(({ id }) => id === role)?.prompt;
-  const firstTask = [rolePrompt, entry.prompt, task]
+  const notice = sharedRolesNotice(feature.crew, role);
+  const firstTask = [rolePrompt, entry.prompt, notice, task]
     .filter((part) => typeof part === 'string' && part.trim())
     .join('\n\n');
   const taskText = crewMessage(parent, firstTask) + '\r\n'; // Host removes one trailing line ending from task files.
@@ -348,4 +374,212 @@ async function followExistingRole(feature, { stage, task, parent, dataDir, resol
 // damaged registry fails closed instead of admitting an unknown thread.
 export async function readExecutor(feature, rawThreadId) {
   return await readJson(executorFile(feature, threadId(rawThreadId)));
+}
+
+const sharedRoleGuidance = [
+  'You are a shared on-demand Crew role for this run.',
+  'Multiple coordinators (main and subfeature coordinators) may send you requests.',
+  'Requests arriving while you are busy wait in your mailbox and are delivered in order.',
+  'Handle each request cleanly, preserve shared resource state, avoid artificial wall-clock timers, and report the outcome clearly back in this thread so the requesting coordinator can read it.',
+].join(' ');
+
+async function listSharedExecutors(feature) {
+  const directory = sharedExecutorDir(feature);
+  let names;
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const records = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const record = await readJson(path.join(directory, name));
+    if (record) records.push(record);
+  }
+  return records;
+}
+
+async function claimSharedReservation(feature, role, record) {
+  const file = path.join(sharedExecutorDir(feature), 'launch', role + '.json');
+  await mkdir(path.dirname(file), { recursive: true });
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    await writeJson(temp, record);
+    try {
+      await link(temp, file);
+      return { record, created: true };
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    return { record: await readJson(file), created: false };
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function sendToSharedThread(dataDir, resolvedWorkspace, id, task, caller) {
+  const messageText = crewMessage(caller, task);
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'crew-shared-'));
+  const messageFile = path.join(directory, 'message.md');
+  try {
+    await writeFile(messageFile, messageText + '\r\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    return await hostCommand(dataDir, resolvedWorkspace, [
+      'thread', 'send', id, '--message-file', messageFile, '--mailbox', 'true', '--watch', 'true', '--format', 'json',
+    ]);
+  } finally {
+    await rm(messageFile, { force: true }).catch(() => {});
+    await rmdir(directory).catch(() => {});
+  }
+}
+
+// Dispatch a request from any authorized coordinator (main or subfeature) to a single
+// run-wide shared/on-demand role thread. Subsequent calls use the Host mailbox so
+// concurrent requests serialize cleanly without waking the main coordinator.
+export async function callSharedRole(feature, { role, task, caller, rootThread, dataDir, workspace }) {
+  if (typeof role !== 'string' || !role.trim()) throw new Error('Specify the shared role with --role.');
+  if (typeof task !== 'string' || !task.trim()) throw new Error('Specify the request with --task.');
+  const roleId = role.trim();
+  const callerId = threadId(caller);
+  const rootId = threadId(rootThread);
+  const roleDef = (feature?.crew?.roles ?? []).find(({ id }) => id === roleId);
+  const enabled = new Set(feature?.crew?.enabledRoles ?? []);
+  if (!roleDef || roleDef.shared !== true || !enabled.has(roleId)) {
+    throw new Error('The role is not an enabled shared role for this run.');
+  }
+  const choice = feature?.crew?.team?.[roleId];
+  if (!choice || typeof choice.harness !== 'string' || !choice.harness.trim()) {
+    throw new Error('No harness is selected for this shared role.');
+  }
+  if (!workspace || typeof workspace !== 'string') throw new Error('The run has no workspace.');
+  let resolvedWorkspace;
+  try {
+    resolvedWorkspace = await realpath(workspace);
+  } catch {
+    throw new Error('The workspace must be a directory.');
+  }
+  if (!(await stat(resolvedWorkspace)).isDirectory()) throw new Error('The workspace must be a directory.');
+
+  const existingRecords = (await listSharedExecutors(feature)).filter((entry) => entry?.role === roleId);
+  if (existingRecords.length > 1) throw new Error('The shared role has more than one executor thread; this run is inconsistent.');
+  const existing = existingRecords[0] ?? null;
+  const reservationFile = path.join(sharedExecutorDir(feature), 'launch', roleId + '.json');
+  const reservation = await readJson(reservationFile);
+
+  if (existing) {
+    if (reservation && reservation.threadId === existing.threadId && reservation.caller === callerId && reservation.task === task) {
+      return {
+        threadId: reservation.threadId, role: roleId, shared: true, resumed: false,
+        delivery: 'started', turnId: reservation.turnId, status: reservation.receipt?.status, watch: reservation.watch,
+      };
+    }
+    const receipt = await sendToSharedThread(dataDir, resolvedWorkspace, existing.threadId, task, callerId);
+    return {
+      threadId: existing.threadId, role: roleId, shared: true, resumed: true,
+      delivery: receipt.delivery ?? 'started', turnId: receipt.turnId ?? null, status: receipt.status, watch: receipt.watch,
+    };
+  }
+
+  if (reservation) {
+    if (!reservation.threadId) {
+      throw new Error('The shared role already has a pending launch; wait briefly and retry.');
+    }
+    await writeJson(path.join(sharedExecutorDir(feature), reservation.threadId + '.json'), {
+      runId: feature.runId, threadId: reservation.threadId, harness: choice.harness.trim(),
+      cwd: reservation.workspace, role: roleId, shared: true, parent: rootId,
+      receipt: reservation.receipt, at: new Date().toISOString(),
+    });
+    if (reservation.caller === callerId && reservation.task === task) {
+      return {
+        threadId: reservation.threadId, role: roleId, shared: true, resumed: false,
+        delivery: 'started', turnId: reservation.turnId, status: reservation.receipt?.status, watch: reservation.watch,
+      };
+    }
+    const receipt = await sendToSharedThread(dataDir, resolvedWorkspace, reservation.threadId, task, callerId);
+    return {
+      threadId: reservation.threadId, role: roleId, shared: true, resumed: true,
+      delivery: receipt.delivery ?? 'started', turnId: receipt.turnId ?? null, status: receipt.status, watch: receipt.watch,
+    };
+  }
+
+  const record = {
+    runId: feature.runId,
+    role: roleId,
+    shared: true,
+    caller: callerId,
+    task,
+    parent: rootId,
+    workspace: resolvedWorkspace,
+    requestId: 'crew-' + feature.runId + '-shared-' + roleId,
+    claimId: randomUUID(),
+    at: new Date().toISOString(),
+    threadId: null,
+    turnId: null,
+    receipt: null,
+    watch: null,
+  };
+  const firstTask = [roleDef.prompt, sharedRoleGuidance, task]
+    .filter((part) => typeof part === 'string' && part.trim())
+    .join('\n\n');
+  const taskText = crewMessage(callerId, firstTask) + '\r\n';
+  if (Buffer.byteLength(taskText) > 256 * 1024) {
+    throw new Error('The initial task and saved role prompt exceed the Host task-file limit of 256 KiB.');
+  }
+
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'crew-shared-launch-'));
+  const taskFile = path.join(directory, 'task.md');
+  try {
+    await writeFile(taskFile, taskText, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    const claimed = await claimSharedReservation(feature, roleId, record);
+    if (!claimed.created) {
+      if (claimed.record?.threadId) {
+        const receipt = await sendToSharedThread(dataDir, resolvedWorkspace, claimed.record.threadId, task, callerId);
+        return {
+          threadId: claimed.record.threadId, role: roleId, shared: true, resumed: true,
+          delivery: receipt.delivery ?? 'started', turnId: receipt.turnId ?? null, status: receipt.status, watch: receipt.watch,
+        };
+      }
+      throw new Error('The shared role already has a pending launch; wait briefly and retry.');
+    }
+    const roleTaskName = (crewRoleTaskNames(feature.crew) ?? {})[roleId] ?? roleDef.label;
+    const isRootCaller = callerId === rootId;
+    const receipt = await hostCommand(dataDir, resolvedWorkspace, [
+      'delegate', 'start', '--harness', choice.harness.trim(), '--parent-thread', rootId, '--cwd', resolvedWorkspace,
+      '--task-name', roleTaskName, '--task-file', taskFile,
+      ...(typeof choice.model === 'string' && choice.model.trim() ? ['--model', choice.model.trim()] : []),
+      ...(typeof choice.thinking === 'string' && choice.thinking.trim() ? ['--thinking', choice.thinking.trim()] : []),
+      '--request-id', record.requestId,
+      '--watch', isRootCaller ? 'true' : 'false', '--format', 'json',
+    ]);
+    const launchedId = threadId(receipt.threadId);
+    // Persist the confirmed thread before registering any secondary watch so a watch
+    // failure can never leave the reservation unconfirmed and trigger a second child.
+    await writeJson(reservationFile, { ...record, threadId: launchedId, turnId: receipt.turnId, receipt, watch: receipt.watch });
+    await writeJson(path.join(sharedExecutorDir(feature), launchedId + '.json'), {
+      runId: feature.runId, threadId: launchedId, harness: choice.harness.trim(),
+      cwd: resolvedWorkspace, role: roleId, shared: true, parent: rootId,
+      receipt, at: new Date().toISOString(),
+    });
+    // When a subfeature coordinator initiates the first launch under the root run,
+    // register the watch directly on the caller so the root coordinator is not woken up.
+    let watch = receipt.watch;
+    if (!isRootCaller) {
+      try {
+        watch = await hostCommand(dataDir, resolvedWorkspace, [
+          'thread', 'watch', launchedId, '--notify', callerId, '--format', 'json',
+        ]);
+        await writeJson(reservationFile, { ...record, threadId: launchedId, turnId: receipt.turnId, receipt, watch });
+      } catch (error) {
+        watch = { state: 'notRegistered', reason: String(error?.message || 'watch registration failed') };
+      }
+    }
+    return {
+      threadId: launchedId, role: roleId, shared: true, resumed: false,
+      delivery: 'started', turnId: receipt.turnId, status: receipt.status, watch,
+    };
+  } finally {
+    await rm(taskFile, { force: true }).catch(() => {});
+    await rmdir(directory).catch(() => {});
+  }
 }

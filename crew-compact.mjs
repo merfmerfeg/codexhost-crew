@@ -4,7 +4,7 @@ import path from 'node:path';
 import { listDelegationChildren } from './crew-cli.mjs';
 import { localHost } from './crew-host.mjs';
 import { readExecutor } from './crew-executors.mjs';
-import { subfeatureState } from './crew-subfeatures.mjs';
+import { allSubfeatureCoordinatorThreads, subfeatureScopeSegments } from './crew-subfeatures.mjs';
 import { readJson, threadId, writeJson } from './state.mjs';
 
 // Terminal turn/item statuses the Host projection can report.
@@ -91,7 +91,8 @@ function conversationBoundary(snapshot, records) {
 
 function compactDir(feature) {
   if (!feature?.journal) throw new Error('Bind the run before compacting an executor.');
-  return path.join(path.dirname(feature.journal), 'crew-state', feature.runId, ...(feature.subfeatureIndex ? [String(feature.subfeatureIndex)] : []), 'compact');
+  const scope = subfeatureScopeSegments(feature.subfeaturePath ?? (feature.subfeatureIndex ? String(feature.subfeatureIndex) : null));
+  return path.join(path.dirname(feature.journal), 'crew-state', feature.runId, ...scope, 'compact');
 }
 
 function compactFile(feature, id, boundary) {
@@ -379,11 +380,7 @@ async function reconcile(channel, threadId, record, timeoutMs) {
 // The recorded subfeature coordinator threads. Unreadable split state fails closed: a
 // coordinator that cannot be proved is not admitted.
 async function resolveSubfeatureCoordinatorThreads(feature) {
-  const threads = new Set();
-  if (!feature?.crew?.subfeatureCoordinators || !feature?.journal) return threads;
-  const { parts } = await subfeatureState(feature);
-  for (const part of parts) if (part?.thread) threads.add(part.thread);
-  return threads;
+  return allSubfeatureCoordinatorThreads(feature);
 }
 
 // Verify the recorded parent, workspace, and harness against the Host's public delegation

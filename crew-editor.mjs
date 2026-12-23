@@ -83,9 +83,10 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     const icon = rolesMode ? '<span class="cc-edit-tile">' + crewIcon(entry.icon) + '</span>'
       : '<span class="cc-edit-grip"' + (pinned ? '' : ' draggable="true" data-drag="' + entry.id + '"')
         + '>' + crewIcon(pinned ? 'lock' : 'grip') + '</span>';
-    const changed = built && Object.keys(built).some((key) => built[key] !== entry[key]);
+    const changed = built && (Object.keys(built).some((key) => built[key] !== entry[key]) || Boolean(entry.shared) !== Boolean(built.shared));
     const stageNames = defaultsFor(entry.id).map(({ label }) => label).join(', ');
-    const meta = rolesMode ? html(stageNames || 'Not used in any stage') : roleTag(entry.role);
+    const sharedMeta = entry.shared ? 'Shared · on-demand' : '';
+    const meta = rolesMode ? html([sharedMeta, stageNames].filter(Boolean).join(' · ') || 'Not used in any stage') : roleTag(entry.role);
     return '<li data-row="' + entry.id + '">' + button('select', icon + '<span class="cc-edit-row-copy"><strong>'
       + html(entry.label || 'Untitled ' + kind) + '</strong><small>' + meta
       + (changed ? ' <em>· edited</em>' : !rolesMode && !built ? ' · custom' : '') + '</small></span>',
@@ -93,23 +94,30 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
   }
 
   function drawList() {
-    const group = (label, rows, id = '') => '<div class="cc-edit-group"' + (id ? ' data-group="' + id + '"' : '') + '>'
-      + '<h3>' + label + '</h3><ul>' + rows.map(row).join('') + '</ul></div>';
+    const group = (label, rows, id = '') => rows.length ? '<div class="cc-edit-group"' + (id ? ' data-group="' + id + '"' : '') + '>'
+      + '<h3>' + label + '</h3><ul>' + rows.map(row).join('') + '</ul></div>' : '';
     list.innerHTML = rolesMode
-      ? group('Built-in', items().filter(({ id }) => builtin(id)))
-        + (items().some(({ id }) => !builtin(id)) ? group('Custom', items().filter(({ id }) => !builtin(id))) : '')
-      : crewGroups.map(({ id, label }) => group(label, items().filter(({ group }) => group === id), id)).join('')
+      ? group('Built-in', items().filter((entry) => builtin(entry.id) && !entry.shared))
+        + group('Custom', items().filter((entry) => !builtin(entry.id) && !entry.shared))
+        + group('Shared on-demand', items().filter((entry) => entry.shared === true))
+      : crewGroups.map(({ id, label }) => '<div class="cc-edit-group" data-group="' + id + '"><h3>' + label + '</h3><ul>'
+        + items().filter(({ group }) => group === id).map(row).join('') + '</ul></div>').join('')
         + '<p class="cc-edit-reorder">Drag stages to reorder, or use Alt+↑ and Alt+↓.</p>';
   }
 
   function references(entry) {
     const stageAssignments = (config) => copy.stages.filter(({ id }) =>
       rolesMode ? config.assignments[id] === entry.id : Object.hasOwn(config.assignments, id));
+    const sharedUsage = (config) => rolesMode && (config.enabledRoles?.includes(entry.id) || config.sharedRoles?.includes(entry.id));
     return {
       defaults: rolesMode ? defaultsFor(entry.id) : [],
-      presets: copy.presets.map((preset) => ({ label: preset.label, stages: stageAssignments(preset) }))
-        .filter(({ stages }) => stages.length),
+      presets: copy.presets.map((preset) => ({
+        label: preset.label,
+        stages: stageAssignments(preset),
+        shared: sharedUsage(preset),
+      })).filter(({ stages, shared }) => stages.length || shared),
       draft: stageAssignments(draftCopy),
+      draftShared: sharedUsage(draftCopy),
     };
   }
 
@@ -123,10 +131,11 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
       actionLabel = 'Delete ' + kind;
       details = '<p>Delete <strong>' + html(entry.label) + '</strong> when you save?</p>'
         + (affected.defaults.length ? '<p>Stage defaults · ' + labels(affected.defaults) + '</p>' : '')
-        + (affected.presets.length ? '<ul>' + affected.presets.map(({ label, stages }) =>
-          '<li>Preset ' + html(label) + ' · ' + labels(stages) + '</li>').join('') + '</ul>' : '')
-        + (affected.draft.length ? '<p>Open launch draft · ' + labels(affected.draft) + '</p>' : '');
-      if (rolesMode && (affected.defaults.length || affected.presets.length || affected.draft.length)) {
+        + (affected.presets.length ? '<ul>' + affected.presets.map(({ label, stages, shared }) =>
+          '<li>Preset ' + html(label) + ' · ' + ([stages.length ? labels(stages) : '', shared ? 'Shared role' : ''].filter(Boolean).join(', ')) + '</li>').join('') + '</ul>' : '')
+        + (affected.draft.length || affected.draftShared ? '<p>Open launch draft · '
+          + [affected.draft.length ? labels(affected.draft) : '', affected.draftShared ? 'Shared role' : ''].filter(Boolean).join(', ') + '</p>' : '');
+      if (rolesMode && (affected.defaults.length || affected.presets.some(({ stages }) => stages.length) || affected.draft.length)) {
         details += '<label class="cc-field" for="crew-replacement">Replacement role</label>'
           + '<select class="cc-input" id="crew-replacement"><option value="">Choose a role</option>'
           + copy.roles.filter(({ id }) => id !== entry.id).map(({ id, label }) => option(id, label)).join('') + '</select>';
@@ -166,10 +175,14 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     const used = rolesMode ? defaultsFor(entry.id).map(({ label }) => label) : presets;
     const usage = used.length ? (rolesMode ? 'Used in' : 'In presets') + used.map((label) => '<span>' + html(label) + '</span>').join('')
       : rolesMode ? 'Not used in any stage' : 'Turn this stage on in the launch window.';
+    const sharedField = rolesMode
+      ? '<label class="cc-toggle-row cc-edit-shared"><input type="checkbox" class="cc-switch" data-field="shared"' + (entry.shared ? ' checked' : '')
+        + '><span>Shared on-demand role<small>One chat shared across the whole run. Appears in the Shared on-demand block in Team without needing a stage. All coordinators automatically receive information about this role and can call it directly.</small></span></label>'
+      : '';
     const promptHint = rolesMode ? 'Who this agent is and how it works'
       : pinned ? 'What the coordinator presents before acceptance' : 'What to do at this stage and what result to give';
     fields.innerHTML = button('list', crewIcon('back') + title, 'cc-text-button cc-edit-show-list')
-      + (rolesMode ? '<div class="cc-edit-row-fields cc-edit-role-fields">' + icon + name + '</div>' : name + stageFields)
+      + (rolesMode ? '<div class="cc-edit-row-fields cc-edit-role-fields">' + icon + name + '</div>' + sharedField : name + stageFields)
       + '<div class="cc-edit-prompt"><div><label for="crew-edit-prompt">Prompt</label><small>' + promptHint + '</small></div>'
       + '<textarea class="cc-input" id="crew-edit-prompt" data-field="prompt"></textarea>'
       + '<div><small>' + (rolesMode ? 'The agent receives the role prompt first, then the stage prompt.'
@@ -255,7 +268,10 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     const key = target.dataset.field;
     if (key === 'role') selected().role = target.value;
     else if (key === 'group') move(current, target.value);
-    else return;
+    else if (key === 'shared') {
+      if (target.checked) selected().shared = true;
+      else delete selected().shared;
+    } else return;
     error = '';
     draw();
     fields.querySelector('[data-field="' + key + '"]')?.focus();
@@ -309,6 +325,7 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     if (edit === 'list') showForm = false;
     if (edit === 'reset') {
       const originalEntry = builtin(current);
+      if (rolesMode) delete entry.shared;
       if (!rolesMode && current !== 'acceptance') {
         const inGroup = defaults.stages.filter(({ group, id }) => group === originalEntry.group && id !== 'acceptance');
         const firstAfter = inGroup.slice(inGroup.indexOf(originalEntry) + 1)

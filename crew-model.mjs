@@ -133,20 +133,35 @@ export function checkedCrewPlan(input, library) {
   });
   const team = {};
   for (const id of enabledRoles) {
-    const used = stages.some(({ role }) => role === id) || (parallel && id === 'architect');
+    const roleDef = roles.find((role) => role.id === id);
+    const used = stages.some(({ role }) => role === id) || (parallel && id === 'architect') || roleDef?.shared === true;
     const chosen = input.team?.[id];
     if (!used && !chosen) continue;
     const choice = crewModelChoice(chosen);
     if (!choice) {
-      throw new Error('Choose a provider and model for ' + roles.find((role) => role.id === id).label + '.');
+      throw new Error('Choose a provider and model for ' + roleDef.label + '.');
     }
     team[id] = choice;
   }
+  let coordinator = null;
+  if (input?.coordinator !== undefined && input.coordinator !== null) {
+    coordinator = crewModelChoice(input.coordinator);
+    if (!coordinator) throw new Error('Choose a provider and model for Coordinator.');
+  }
   const name = text(input.name, 100) || crewName(description);
   return { name, slug: crewSlug(name), description, split, subfeatures: split ? crewSubfeatures(input.subfeatures) : [], stages, enabledRoles, team,
+    ...(coordinator ? { coordinator } : {}),
     maxIterations: crewIterationLimit(input.maxIterations),
     ...(split && (library || typeof input.parallel === 'boolean') ? { subfeatureCoordinators: true, parallel } : {}),
     ...(library ? { roles: roles.filter(({ id }) => enabledRoles.includes(id)).map((role) => ({ ...role })) } : {}) };
+}
+
+export function crewPartSteps(plan, partPath, name) {
+  const prefix = String(partPath);
+  return plan.stages
+    .map((entry) => ({ ...crewStages.find(({ id }) => id === entry.id), ...entry }))
+    .filter(({ group }) => group === 'each')
+    .map((step) => ({ ...step, key: prefix + '/' + step.id, subfeature: prefix, name }));
 }
 
 export function crewSteps(plan) {
@@ -162,14 +177,16 @@ export function crewSteps(plan) {
   ];
 }
 
-export function crewSnapshot(plan, input, previous, time = new Date().toISOString()) {
+export const crewEscalationReasons = ['user_decision', 'architect', 'resource', 'conflict', 'split_approval'];
+
+export function crewSnapshot(plan, input, previous, time = new Date().toISOString(), options = {}) {
   const active = input?.kind === 'running' || input?.kind === 'waiting';
   if (!active && !['done', 'stopped'].includes(input?.kind)) throw new Error('Invalid Crew run state.');
-  const steps = crewSteps(plan);
+  const steps = options.steps ?? crewSteps(plan);
   const keys = steps.map(({ key }) => key);
   const step = active ? input.step : null;
   const awaitingSplit = input.kind === 'waiting' && step === 'split' && plan.split && !plan.subfeatures.length;
-  const coordinating = step === 'subfeatures' && plan.subfeatureCoordinators && plan.subfeatures.length;
+  const coordinating = step === 'subfeatures' && (options.subfeatureSplit || (plan.subfeatureCoordinators && plan.subfeatures.length));
   if (active && !keys.includes(step) && !coordinating && !awaitingSplit && !(input.kind === 'waiting' && step === 'confirm')) {
     throw new Error('Choose a step in the current Crew plan.');
   }
@@ -183,6 +200,11 @@ export function crewSnapshot(plan, input, previous, time = new Date().toISOStrin
     rework = { from: input.rework.from, reason: text(input.rework.reason, 400) };
   }
   const waiting = text(input.waiting, 300);
+  const escalation = input.kind === 'waiting' && typeof input.escalation === 'string' && input.escalation.trim()
+    ? input.escalation.trim().toLowerCase() : null;
+  if (escalation && !crewEscalationReasons.includes(escalation)) {
+    throw new Error('Choose a valid escalation reason: ' + crewEscalationReasons.join(', ') + '.');
+  }
   const summary = text(input.summary, 2500);
   const prior = previous?.version === 2 ? previous : null;
   const currentStep = steps.find(entry => entry.key === step);
@@ -202,11 +224,14 @@ export function crewSnapshot(plan, input, previous, time = new Date().toISOStrin
   })).filter(({ label, value }) => label && value) : [];
   const history = prior?.history ?? [];
   const changed = !prior || prior.kind !== input.kind || prior.step !== step || prior.round !== round
-    || prior.waiting !== waiting || prior.rework?.reason !== rework?.reason
+    || prior.waiting !== waiting || (prior.escalation ?? null) !== escalation
+    || prior.rework?.reason !== rework?.reason
     || prior.rework?.from !== rework?.from || prior.completed.join() !== completed.join();
   const event = { at: time, kind: input.kind, step, round, note: text(input.note, 240) || waiting || rework?.reason || '' };
   return {
-    version: 2, kind: input.kind, step, round, completed, waiting, rework, summary, facts,
+    version: 2, kind: input.kind, step, round, completed, waiting,
+    ...(escalation ? { escalation } : {}),
+    rework, summary, facts,
     startedAt: prior?.startedAt ?? time, updatedAt: changed ? time : prior.updatedAt,
     stepStartedAt: !prior || prior.step !== step || prior.round !== round ? time : prior.stepStartedAt,
     history: changed ? [...history, event] : history,

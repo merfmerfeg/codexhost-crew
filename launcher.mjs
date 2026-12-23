@@ -5,6 +5,7 @@ import { crewConfiguration, crewPresetNameKey, defaultCrewLibrary } from './crew
 
 const presetKey = 'crew.custom-presets';
 const lastRunKey = 'crew.last-plan';
+const coordinatorRoleId = '_coordinator';
 const composerSelector = '[data-cx-region="conversation"] [data-composer-card]';
 const contextualTask = 'Use the discussion in this chat to propose the Crew task.';
 const getStored = (key, fallback) => {
@@ -91,7 +92,11 @@ export function activateLauncher(api, afterLaunch) {
   let workspace;
   let coordinatorThread;
   let assignments;
+  let sharedRoles = new Set();
   let team;
+  let coordinatorChoice = null;
+  let composerSelection = null;
+  let coordinatorTouched = false;
   let pieces;
   let attachments;
   let preset;
@@ -180,7 +185,12 @@ export function activateLauncher(api, afterLaunch) {
   };
   const modelFor = (choice) => availableProvider(choice?.harness)?.models.find(({ id }) => id === choice?.model);
   const seq = () => library.stages.filter(({ id }) => Object.hasOwn(assignments, id));
-  const needed = (role) => Object.values(assignments).includes(role) || (role === 'architect' && splitField.checked && parallelField.checked);
+  const isSharedRole = (id) => library.roles.find((entry) => entry.id === id)?.shared === true;
+  const assignedToStage = (role) => Object.values(assignments).includes(role);
+  const needed = (role) => role === coordinatorRoleId
+    || assignedToStage(role)
+    || (role === 'architect' && splitField.checked && parallelField.checked)
+    || (isSharedRole(role) && sharedRoles.has(role));
   const activeRoles = () => library.roles.map(({ id }) => id).filter(needed);
   const preferredOpenRole = () => needed('developer') ? 'developer' : activeRoles()[0];
   const roleTag = (id) => {
@@ -221,6 +231,7 @@ export function activateLauncher(api, afterLaunch) {
       + '<span>' + html(libraryProblem || status || (invalidLimit ? 'Check Max iterations in Task'
         : coordinatorThread ? 'Uses this chat as coordinator' : 'Opens a new thread')) + '</span>';
     submit.disabled = !libraryReady || pending || invalidLimit || readingFiles || (!coordinatorThread && !taskField.value.trim()) || !seq().length
+      || (!coordinatorThread && !modelFor(coordinatorChoice))
       || library.roles.some(({ id }) => needed(id) && !modelFor(team[id]));
     form.querySelector('[data-do="save-preset"]').disabled = !libraryReady || pending || invalidLimit;
   }
@@ -340,10 +351,10 @@ export function activateLauncher(api, afterLaunch) {
     const option = (type, role, id, label, meta = '', chosen = false) =>
       button('cc-option' + (meta ? ' cc-option-two' : '') + (chosen ? ' cc-selected' : ''), 'pick-team', label + (meta ? '<small>' + meta + '</small>' : ''),
         'data-id="' + role + '" data-type="' + type + '" data-value="' + html(id) + '"');
-    const teamRows = library.roles.map(({ id, label, icon }) => {
-      const chosen = needed(id);
+    const roleCard = ({ id, label, icon, shared, isCoordinator = false }) => {
+      const chosen = isCoordinator || needed(id);
       const active = chosen && openRole === id;
-      const choice = team[id];
+      const choice = isCoordinator ? coordinatorChoice : team[id];
       const provider = availableProvider(choice?.harness);
       const model = modelFor(choice);
       const values = model?.thinking ?? [];
@@ -355,10 +366,11 @@ export function activateLauncher(api, afterLaunch) {
         option('model', id, key, html(title), '<code>' + html(key) + '</code>', key === choice?.model)).join('') ?? '';
       const reasonItems = values.map((level) => option('reasoning', id, level, crewMeter(values, level)
         + html(crewLevel(level)), '', level === choice?.thinking)).join('');
+      const checkboxDisabled = isCoordinator || (id === 'architect' && parallelField.checked) || (!chosen && !shared);
       return '<article class="cc-role' + (chosen ? '' : ' cc-off') + (active ? ' cc-role-open' : '') + '">'
-        + '<div class="cc-role-top">' + check('role', id, chosen, label, !chosen || (id === 'architect' && parallelField.checked))
+        + '<div class="cc-role-top">' + (isCoordinator ? '' : check('role', id, chosen, label, checkboxDisabled))
         + button('cc-role-summary', 'role-open', '<span class="cc-role-title"><span class="cc-role-glyph">' + crewIcon(icon) + '</span><b>' + html(label) + '</b>'
-          + (!chosen ? '<small>Not needed · no stages</small>'
+          + (!chosen ? '<small>' + (shared ? 'On-demand · off' : 'Not needed · no stages') + '</small>'
             : !active && model ? '<small class="cc-reasoning">' + levelContent(model, choice.thinking) + '</small>' : '')
           + crewIcon(active ? 'up' : 'down') + '</span>'
           + (chosen && !active && choice ? '<span class="cc-role-model"><small>' + providerLabel(choice.harness) + '</small>'
@@ -370,11 +382,31 @@ export function activateLauncher(api, afterLaunch) {
           + picker(id, 'reasoning', 'Reasoning level', values.length ? '<span class="cc-reasoning">' + levelContent(model, choice.thinking) + '</span>' : 'Not supported', reasonItems, !values.length)
           + (values.length ? '<small>' + html(model.label) + ' has ' + values.length + ' levels'
             + (provider.defaultThinking ? ' · default is ' + html(crewLevel(provider.defaultThinking)) : '') + '</small>' : '') + '</div>' : '') + '</article>';
-    });
+    };
+    const roleRow = (entry) => roleCard(entry);
+    const coordinatorBlock = '<section class="cc-coordinator-section">'
+      + '<h4>Coordinator <small>' + (coordinatorThread ? 'subfeatures inherit this model' : 'main & subfeature coordinators') + '</small></h4>'
+      + '<div class="cc-role-list">' + roleCard({ id: coordinatorRoleId, label: 'Coordinator', icon: 'crew', isCoordinator: true }) + '</div>'
+      + '</section>';
+    const stageRoles = library.roles.filter(({ shared }) => !shared);
+    const sharedList = library.roles.filter(({ shared }) => shared === true);
+    const enabledSharedCount = sharedList.filter(({ id }) => needed(id)).length;
+    const sharedBlock = '<section class="cc-shared-section">'
+      + '<h4>Shared on-demand roles <small>'
+      + (sharedList.length ? enabledSharedCount + ' of ' + sharedList.length + ' enabled' : 'none yet') + '</small></h4>'
+      + '<p class="cc-shared-note">'
+      + (sharedList.length
+        ? 'All coordinators automatically receive information about enabled shared roles and can call them directly. Stage executors are instructed to request shared resources through their coordinator.'
+        : 'Mark a role as Shared on-demand in Edit roles to add it here. All coordinators automatically receive information about enabled shared roles and can call them directly.')
+      + '</p>'
+      + (sharedList.length ? '<div class="cc-role-list">' + sharedList.map(roleRow).join('') + '</div>' : '')
+      + '</section>';
     teamColumn.innerHTML = '<h3>Team <small>' + activeRoles().length + ' of ' + library.roles.length + ' roles '
       + button('cc-text-button', 'last-run', 'Same as last run', getStored(lastRunKey, null) ? '' : 'disabled')
       + editButton('roles') + '</small></h3>'
-      + '<div class="cc-role-list">' + teamRows.join('') + '</div>';
+      + coordinatorBlock
+      + (stageRoles.length ? '<h4 class="cc-team-group">Stage roles</h4><div class="cc-role-list">' + stageRoles.map(roleRow).join('') + '</div>' : '')
+      + sharedBlock;
   }
 
   function redraw() {
@@ -384,19 +416,81 @@ export function activateLauncher(api, afterLaunch) {
     updateSummary();
   }
 
-  function applyPreset(id) {
+  function applyPreset(id, explicit = false) {
     const builtIn = crewPresets.find((entry) => entry.id === id);
     const saved = library.presets.find((entry) => entry.id === id || (builtIn && crewPresetNameKey(entry.label) === crewPresetNameKey(builtIn.label)));
     const base = builtIn ?? crewPresets[1];
     assignments = saved?.assignments ? { ...saved.assignments }
       : Object.fromEntries(library.stages.filter((stage) => base.stages.includes(stage.id)).map((stage) => [stage.id, stage.role]));
+    sharedRoles = new Set((saved?.enabledRoles ?? []).filter(isSharedRole));
     splitField.checked = saved?.split ?? base.split;
     parallelField.checked = splitField.checked && saved?.parallel === true;
     setIterations(saved?.maxIterations);
     team = saved?.team ? { ...saved.team } : (team ?? {});
+    if (saved?.coordinator && (explicit || (!coordinatorThread && !composerSelection))) {
+      coordinatorChoice = { ...saved.coordinator };
+      if (explicit) coordinatorTouched = true;
+    }
     preset = saved?.id ?? id;
     openRole = preferredOpenRole();
     drawTask();
+  }
+
+  function readComposerSelection(composer) {
+    if (!composer) return null;
+    const harnessButton = composer.querySelector('[data-toolbar-fixed="harness"]');
+    const harnessHint = (harnessButton?.getAttribute('title') || harnessButton?.getAttribute('aria-label') || harnessButton?.textContent || '').trim();
+    const modelHint = (composer.querySelector('[class*="_triggerLabel_"]')?.textContent || '').trim();
+    const effortHint = (composer.querySelector('[class*="_triggerEffort_"]')?.textContent || '').trim();
+    if (!harnessHint && !modelHint) return null;
+    return { harnessHint, modelHint, effortHint };
+  }
+
+  function matchComposerHarness(hint, ids) {
+    if (!hint) return null;
+    const needle = hint.toLowerCase();
+    for (const id of ids) {
+      const name = providerName(id).toLowerCase();
+      if (needle === id.toLowerCase() || needle === name) return id;
+    }
+    for (const id of ids) {
+      const name = providerName(id).toLowerCase();
+      if (needle.includes(name) || needle.includes(id.toLowerCase())) return id;
+    }
+    return null;
+  }
+
+  function resolveComposerChoice(selection, ids) {
+    if (!selection) return null;
+    const modelNeedle = selection.modelHint?.toLowerCase() ?? '';
+    const effortNeedle = selection.effortHint?.toLowerCase() ?? '';
+    const matchModel = (provider) => {
+      if (!provider?.models?.length) return null;
+      if (modelNeedle) {
+        const exact = provider.models.find((m) => m.label.toLowerCase() === modelNeedle || m.id.toLowerCase() === modelNeedle);
+        if (exact) return exact;
+      }
+      return provider.models.find((m) => m.id === provider.defaultModel) ?? provider.models[0];
+    };
+    let harness = matchComposerHarness(selection.harnessHint, ids);
+    let provider = harness ? availableProvider(harness) : undefined;
+    let model = provider ? matchModel(provider) : null;
+    if (!model && modelNeedle) {
+      for (const id of ids) {
+        const candidate = availableProvider(id);
+        const exact = candidate?.models.find((m) => m.label.toLowerCase() === modelNeedle || m.id.toLowerCase() === modelNeedle);
+        if (exact) { harness = id; provider = candidate; model = exact; break; }
+      }
+    }
+    if (!harness || !provider || !model) return null;
+    let thinking = '';
+    if (model.thinking.length) {
+      const matchedEffort = effortNeedle
+        ? model.thinking.find((level) => level.toLowerCase() === effortNeedle || crewLevel(level).toLowerCase() === effortNeedle)
+        : null;
+      thinking = matchedEffort ?? (model.thinking.includes(provider.defaultThinking) ? provider.defaultThinking : model.thinking[0] ?? '');
+    }
+    return { harness, model: model.id, thinking };
   }
 
   function loadModels(id) {
@@ -416,6 +510,10 @@ export function activateLauncher(api, afterLaunch) {
     const codex = defaultChoice('codex');
     const alternate = defaultChoice('claude-code');
     const fallback = providerIds.map(defaultChoice).find(Boolean);
+    if (!coordinatorChoice || !modelFor(coordinatorChoice)) {
+      const choice = codex ?? alternate ?? fallback;
+      if (choice) coordinatorChoice = { ...choice };
+    }
     for (const { id } of library.roles) {
       if (!team[id] || !modelFor(team[id])) {
         const choice = (id === 'developer' || id === 'tester' ? codex ?? alternate : alternate ?? codex) ?? fallback;
@@ -426,12 +524,48 @@ export function activateLauncher(api, afterLaunch) {
 
   async function loadCatalog(project) {
     const token = catalogRequest = {};
-    const ids = await api.backend.invoke('crewProviders', { workspace: project }).catch(() => []);
+    const [ids, threadModel] = await Promise.all([
+      api.backend.invoke('crewProviders', { workspace: project }).catch(() => []),
+      coordinatorThread && !coordinatorTouched
+        ? api.backend.invoke('crewThreadModel', { workspace: project, thread: coordinatorThread }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     if (catalogRequest !== token) return;
     providerIds = ids;
-    const keys = [...new Set(['codex', 'claude-code', ...Object.values(team).map((choice) => choice.harness)])];
+    const composerHarness = !coordinatorThread && !coordinatorTouched ? matchComposerHarness(composerSelection?.harnessHint, ids) : null;
+    const keys = [...new Set([
+      'codex', 'claude-code',
+      ...(threadModel?.harness ? [threadModel.harness] : []),
+      ...(composerHarness ? [composerHarness] : []),
+      ...(coordinatorChoice?.harness ? [coordinatorChoice.harness] : []),
+      ...Object.values(team).map((choice) => choice.harness),
+    ])];
     await Promise.all(keys.filter((id) => ids.includes(id)).map(loadModels));
     if (catalogRequest !== token || !dialog.open) return;
+    if (!coordinatorTouched && !threadModel && !composerHarness && composerSelection?.modelHint) {
+      for (const id of ids.filter((key) => !keys.includes(key))) {
+        await loadModels(id);
+        if (catalogRequest !== token || !dialog.open) return;
+        if (resolveComposerChoice(composerSelection, [id])) break;
+      }
+    }
+    if (!coordinatorTouched) {
+      if (threadModel?.harness && ids.includes(threadModel.harness)) {
+        const provider = availableProvider(threadModel.harness);
+        const model = provider?.models.find((entry) => entry.id === threadModel.model)
+          ?? provider?.models.find((entry) => entry.id === provider.defaultModel)
+          ?? provider?.models[0];
+        if (model) {
+          const thinking = threadModel.thinking && model.thinking.includes(threadModel.thinking)
+            ? threadModel.thinking
+            : (model.thinking.includes(provider.defaultThinking) ? provider.defaultThinking : model.thinking[0] ?? '');
+          coordinatorChoice = { harness: threadModel.harness, model: model.id, thinking };
+        }
+      } else if (composerSelection) {
+        const resolved = resolveComposerChoice(composerSelection, ids);
+        if (resolved) coordinatorChoice = resolved;
+      }
+    }
     if (!Object.values(team).some(modelFor) && !keys.some(defaultChoice)) {
       for (const id of ids.filter((key) => !keys.includes(key))) {
         await loadModels(id);
@@ -488,8 +622,9 @@ export function activateLauncher(api, afterLaunch) {
     }
     assignments = crewConfiguration({ assignments }, library).assignments;
     const roles = new Set(library.roles.map(({ id }) => id));
+    sharedRoles = new Set([...sharedRoles].filter((id) => roles.has(id) && isSharedRole(id)));
     team = Object.fromEntries(Object.entries(team).filter(([id]) => roles.has(id)));
-    previous = Object.fromEntries(Object.entries(previous).filter(([id]) => roles.has(id)));
+    previous = Object.fromEntries(Object.entries(previous).filter(([id]) => id === coordinatorRoleId || roles.has(id)));
     if (!openRole || !needed(openRole)) openRole = preferredOpenRole();
   }
 
@@ -509,12 +644,13 @@ export function activateLauncher(api, afterLaunch) {
       form.querySelector('[data-do="edit-' + mode + '"]')?.focus();
     };
     editor = openCrewEditor(editorRoot, {
-      mode, library, draft: { assignments, team },
+      mode, library, draft: { assignments, team, sharedRoles: [...sharedRoles] },
       async onSave(next, draft) {
         const saved = await api.backend.invoke('saveCrewLibrary', next);
         const priorLibrary = library;
         library = saved;
         assignments = draft.assignments;
+        sharedRoles = new Set(draft.sharedRoles ?? []);
         team = draft.team;
         reconcileDraft(priorLibrary);
         fillDefaults();
@@ -534,7 +670,9 @@ export function activateLauncher(api, afterLaunch) {
       workspace = project;
       pieces = [];
       attachments = [];
+      sharedRoles = new Set();
       team = {};
+      coordinatorChoice = null;
       previous = {};
       attempt = null;
       providerInfo = new Map();
@@ -558,6 +696,8 @@ export function activateLauncher(api, afterLaunch) {
     draftFileNotice = '';
     attachments = attachments.filter((file) => !file.fromDraft);
     const composer = copyDraft ? document.querySelector(composerSelector) : null;
+    composerSelection = copyDraft && !target ? readComposerSelection(composer) : null;
+    coordinatorTouched = false;
     if (copyDraft) {
       const editor = composer?.querySelector('[contenteditable="true"], textarea');
       const draft = (editor?.value ?? editor?.innerText ?? '').trim();
@@ -639,8 +779,15 @@ export function activateLauncher(api, afterLaunch) {
       if (element.checked) assignments[id] = stage.role;
       else delete assignments[id];
       preset = 'custom';
-    } else if (element.dataset.do === 'role' && !element.checked) {
-      for (const key of Object.keys(assignments)) if (assignments[key] === id) delete assignments[key];
+    } else if (element.dataset.do === 'role') {
+      if (element.checked && isSharedRole(id)) {
+        sharedRoles.add(id);
+        fillDefaults();
+        openRole = id;
+      } else if (!element.checked) {
+        sharedRoles.delete(id);
+        for (const key of Object.keys(assignments)) if (assignments[key] === id) delete assignments[key];
+      }
       preset = 'custom';
     } else if (element === fileInput) {
       attachmentNotice = addAttachments(Array.from(fileInput.files, (file) => ({ name: file.name, blob: file })));
@@ -656,9 +803,12 @@ export function activateLauncher(api, afterLaunch) {
 
   function configuration() {
     const enabledRoles = activeRoles();
-    return { assignments: { ...assignments }, enabledRoles, split: splitField.checked, parallel: splitField.checked && parallelField.checked,
+    return {
+      assignments: { ...assignments }, enabledRoles, split: splitField.checked, parallel: splitField.checked && parallelField.checked,
       maxIterations: unlimitedField.checked ? null : iterationsField.valueAsNumber,
-      team: Object.fromEntries(enabledRoles.filter((id) => team[id]).map((id) => [id, team[id]])) };
+      team: Object.fromEntries(enabledRoles.filter((id) => team[id]).map((id) => [id, team[id]])),
+      ...(coordinatorChoice && modelFor(coordinatorChoice) ? { coordinator: coordinatorChoice } : {}),
+    };
   }
 
   function movePiece(from, to) {
@@ -730,7 +880,7 @@ export function activateLauncher(api, afterLaunch) {
       return;
     }
     if (action === 'preset') {
-      applyPreset(value);
+      applyPreset(value, true);
       if (value.startsWith('saved-')) void loadCatalog(workspace);
     }
     if (action === 'pick-stage-role') {
@@ -739,22 +889,39 @@ export function activateLauncher(api, afterLaunch) {
     }
     if (action === 'role-open' && needed(id)) openRole = openRole === id ? null : id;
     if (action === 'pick-team') {
+      const currentChoice = id === coordinatorRoleId ? coordinatorChoice : team[id];
+      let nextChoice;
       if (type === 'provider') {
-        previous[id] = team[id];
-        team[id] = defaultChoice(value);
+        previous[id] = currentChoice;
+        nextChoice = defaultChoice(value);
       } else if (type === 'model') {
-        const provider = availableProvider(team[id].harness);
+        const provider = availableProvider(currentChoice.harness);
         const model = provider.models.find((entry) => entry.id === value);
-        team[id] = { ...team[id], model: value, thinking: model.thinking.includes(provider.defaultThinking) ? provider.defaultThinking : model.thinking[0] ?? '' };
-      } else team[id] = { ...team[id], thinking: value };
+        nextChoice = { ...currentChoice, model: value, thinking: model.thinking.includes(provider.defaultThinking) ? provider.defaultThinking : model.thinking[0] ?? '' };
+      } else nextChoice = { ...currentChoice, thinking: value };
+      if (id === coordinatorRoleId) {
+        coordinatorChoice = nextChoice;
+        coordinatorTouched = true;
+      } else team[id] = nextChoice;
     }
-    if (action === 'switch-back') { team[id] = previous[id]; delete previous[id]; }
+    if (action === 'switch-back') {
+      if (id === coordinatorRoleId) {
+        coordinatorChoice = previous[id];
+        coordinatorTouched = true;
+      } else team[id] = previous[id];
+      delete previous[id];
+    }
     if (action === 'last-run') {
       const saved = getStored(lastRunKey, null);
       if (saved) {
         const config = crewConfiguration(saved, library);
         assignments = config.assignments;
+        sharedRoles = new Set(config.enabledRoles.filter(isSharedRole));
         team = config.team;
+        if (config.coordinator) {
+          coordinatorChoice = { ...config.coordinator };
+          coordinatorTouched = true;
+        }
         splitField.checked = config.split;
         parallelField.checked = config.parallel;
         setIterations(config.maxIterations);

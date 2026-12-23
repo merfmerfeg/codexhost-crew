@@ -5,27 +5,47 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { hostCommand } from '../crew-cli.mjs';
-import { approveWaves, partContext, preparePart, registerPart, reportPart, rootProgress, subfeatureState } from '../crew-subfeatures.mjs';
+import { approveWaves, enabledSharedRoles, parentSubfeaturePath, partContext, partDirectory, preparePart, registerPart, reportPart, rootProgress, splitPart, subfeatureState } from '../crew-subfeatures.mjs';
 import { compactExecutor } from '../crew-compact.mjs';
-import { launchExecutor } from '../crew-executors.mjs';
+import { callSharedRole, launchExecutor } from '../crew-executors.mjs';
 import { crewMessage } from '../crew-messages.mjs';
 import { crewRoleTaskNames, crewSnapshot, crewSubfeatures } from '../crew-model.mjs';
 import { refineCrewTitle, startsCrewDevelopment } from '../crew-titles.mjs';
 import { checkedChoices, crewLaunchDirectory, extensionId, featureFiles, progressSnapshot, readJson, selectedChoices, threadId, writeJson } from '../state.mjs';
 
+const mainCoordinatorReminder = 'You are the Crew coordinator. Delegate coding, reviews, tests, docs, and stand operations via launch-executor or call-shared; do not do role work yourself, and record transitions with progress.';
+const subCoordinatorReminder = 'You are a subfeature coordinator. Delegate work via launch-executor or call-shared, record transitions with part-progress, stay silent on normal running steps, escalate only on waiting/done/stopped, and write done summary as 1-2 short plain-language sentences (no hashes, CI IDs, or report paths).';
+
+function sharedRolesSummary(plan) {
+  const shared = enabledSharedRoles(plan);
+  if (!shared.length) return '';
+  return ' Enabled shared on-demand roles (call directly via call-shared): '
+    + shared.map(({ id, label }) => label + ' (' + id + ')').join(', ') + '.';
+}
+
 function claimedCrew(feature) {
-  return { prepared: true, started: Boolean(feature.journal), ...feature, roleTaskNames: crewRoleTaskNames(feature.crew) };
+  return {
+    prepared: true,
+    started: Boolean(feature.journal),
+    ...feature,
+    roleTaskNames: crewRoleTaskNames(feature.crew),
+    sharedRoles: enabledSharedRoles(feature.crew),
+    coordinatorReminder: mainCoordinatorReminder + sharedRolesSummary(feature.crew),
+  };
 }
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     thread: { type: 'string' }, subfeature: { type: 'string' }, assignment: { type: 'string' }, name: { type: 'string' }, title: { type: 'string' },
     boundary: { type: 'string' }, workspace: { type: 'string' }, journal: { type: 'string' }, 'roles-json': { type: 'string' },
-    stage: { type: 'string' }, task: { type: 'string' }, watch: { type: 'boolean' },
+    stage: { type: 'string' }, role: { type: 'string' }, task: { type: 'string' }, watch: { type: 'boolean' },
     'data-json': { type: 'string' }, 'data-file': { type: 'string' }, 'data-dir': { type: 'string' }, launch: { type: 'string' },
   } });
   const [command] = positionals;
-  const commands = ['prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch', 'part-read', 'part-progress', 'compact', 'launch-executor', 'send-message'];
+  const commands = [
+    'prepare', 'claim', 'read', 'bind', 'split', 'progress', 'schedule', 'dispatch',
+    'part-read', 'part-progress', 'part-split', 'compact', 'launch-executor', 'call-shared', 'send-message',
+  ];
   if (positionals.length !== 1 || !commands.includes(command)) {
     throw new Error('Choose a Crew command: ' + commands.join(', ') + '.');
   }
@@ -54,6 +74,26 @@ async function main() {
     return compactExecutor(bound, values.thread, values.boundary, dataDir, caller);
   }
 
+  if (command === 'call-shared') {
+    if (!values.role) throw new Error('Specify the shared role with --role.');
+    if (!values.task) throw new Error('Specify the request with --task.');
+    const callerId = threadId(caller);
+    const rootId = threadId(thread);
+    const bound = await readJson(featureFiles(dataDir, rootId).feature);
+    if (!bound?.journal) throw new Error('Bind the run before calling a shared role.');
+    let workspace = values.workspace ?? bound.workspace;
+    if (callerId !== rootId) {
+      if (values.subfeature === undefined) {
+        throw new Error('Specify --thread <main-coordinator> and --subfeature <path> when calling a shared role from a subfeature coordinator.');
+      }
+      const part = await partContext(bound, values.subfeature, callerId);
+      workspace = values.workspace ?? part.workspace ?? bound.workspace;
+    }
+    return callSharedRole(bound, {
+      role: values.role, task: values.task, caller: callerId, rootThread: rootId, dataDir, workspace,
+    });
+  }
+
   if (command === 'launch-executor') {
     // Crew-owned dispatch: start or follow up the role thread for the selected stage through
     // the Host CLI, capture the full receipt (with the started turn), and record it. The
@@ -67,9 +107,8 @@ async function main() {
     if (!bound?.journal) throw new Error('Bind the run before launching an executor.');
     if (values.subfeature !== undefined) {
       if (!values.thread) throw new Error('Specify the main coordinator with --thread for a subfeature assignment.');
-      const index = Number(values.subfeature);
-      const part = await partContext(bound, index, parent);
-      bound = { ...bound, subfeatureIndex: index, workspace: part.workspace,
+      const part = await partContext(bound, values.subfeature, parent);
+      bound = { ...bound, subfeaturePath: part.path, workspace: part.workspace,
         crew: { ...bound.crew, stages: part.stages.map((stage) => ({ ...stage, id: stage.key })) } };
     } else if (values.stage === '_schedule' && bound.crew?.parallel) {
       bound = { ...bound, crew: { ...bound.crew, stages: [
@@ -116,52 +155,83 @@ async function main() {
 
   if (!before && command === 'read') return { prepared: false, choices: null };
   if (!before) throw new Error('Claim the Crew run before recording progress.');
-  const index = Number(values.subfeature);
   if (command === 'read' && before.crew) return { ...claimedCrew(before),
     ...(before.journal && before.crew.subfeatureCoordinators ? await subfeatureState(before) : {}) };
-  if (command === 'part-read') return partContext(before, index, caller, values.assignment);
-  if (['progress', 'split', 'schedule', 'dispatch', 'part-progress'].includes(command)) {
+  if (command === 'part-read') {
+    const ctx = await partContext(before, values.subfeature, caller, values.assignment);
+    return { ...ctx, coordinatorReminder: subCoordinatorReminder + sharedRolesSummary(before.crew) };
+  }
+  if (['progress', 'split', 'schedule', 'dispatch', 'part-progress', 'part-split'].includes(command)) {
     if (!before.journal) throw new Error('Bind status.md before recording progress.');
     if (Boolean(values['data-json']) === Boolean(values['data-file'])) throw new Error('Specify either --data-json or --data-file.');
     let input = JSON.parse((values['data-json'] ?? await readFile(values['data-file'], 'utf8')).replace(/^\uFEFF/, ''));
+    if (command === 'part-split') {
+      return splitPart(before, values.subfeature, caller, input);
+    }
     if (command === 'part-progress') {
-      const snapshot = await reportPart(before, index, caller, input);
+      const { snapshot, notifyThread, path: partPath, name } = await reportPart(before, values.subfeature, caller, input);
       if (['done', 'stopped', 'waiting'].includes(snapshot.kind)) {
-        // A child can finish its watched turn while its own roles are still working.
-        // Notify the parent explicitly when there is a decision or a handoff.
+        // Subfeature coordinators are launched without a parent watch so routine yields
+        // never wake the parent. Notify the direct parent explicitly only for escalations
+        // or terminal handoffs.
+        const recipient = notifyThread ?? threadId(thread);
         const notice = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-        const receipt = path.join(path.dirname(before.journal), 'crew-state', before.runId, String(index), 'notice.json');
+        const receipt = path.join(partDirectory(before, partPath), 'notice.json');
         if ((await readJson(receipt))?.notice !== notice) {
-          const message = 'Crew subfeature ' + index + ' (' + before.crew.subfeatures[index - 1] + ') is ' + snapshot.kind
-            + '. Read its saved progress and coordinator thread before continuing. ' + (snapshot.waiting || snapshot.summary);
-          await hostCommand(dataDir, before.workspace, ['thread', 'send', threadId(thread), '--mailbox', 'true',
+          const reasonTag = snapshot.escalation ? ' [' + snapshot.escalation + ']' : '';
+          const message = 'Crew subfeature ' + partPath + ' (' + name + ') is ' + snapshot.kind + reasonTag
+            + '. Read its saved progress and coordinator thread before continuing. '
+            + (snapshot.waiting || snapshot.summary)
+            + '\n\n[Coordinator reminder: keep coordinating through Crew helper commands; do not edit code or run builds/tests directly.]';
+          await hostCommand(dataDir, before.workspace, ['thread', 'send', recipient, '--mailbox', 'true',
             '--message', crewMessage(threadId(caller), message), '--format', 'compact']);
           await writeJson(receipt, { notice });
         }
       }
       return snapshot;
     }
-    if (before.crew?.subfeatureCoordinators && caller && threadId(thread) !== threadId(caller)) throw new Error('Only the main coordinator can update the shared run.');
-    if (command === 'schedule') return approveWaves(before, input);
+    if (command === 'schedule') {
+      if (values.subfeature !== undefined) return approveWaves(before, input, values.subfeature, caller);
+      if (before.crew?.subfeatureCoordinators && caller && threadId(thread) !== threadId(caller)) {
+        throw new Error('Only the main coordinator can update the shared run.');
+      }
+      return approveWaves(before, input);
+    }
     if (command === 'dispatch') {
-      const request = await preparePart(before, index, input.workspace, input.brief);
+      const isNested = parentSubfeaturePath(values.subfeature) !== null;
+      if (!isNested && before.crew?.subfeatureCoordinators && caller && threadId(thread) !== threadId(caller)) {
+        throw new Error('Only the main coordinator can update the shared run.');
+      }
+      const request = await preparePart(before, values.subfeature, input.workspace, input.brief, caller);
       const workspace = request.workspace;
       if (request.thread) return { thread: request.thread, resumed: true };
+      const parentForHost = request.parentThread ?? threadId(thread);
       const guide = fileURLToPath(new URL('../skill/crew/subfeatures.md', import.meta.url));
+      const shared = enabledSharedRoles(before.crew);
       const message = [
-        'You are the coordinator for subfeature ' + index + '. Read ' + JSON.stringify(guide) + ', section "Subfeature coordinator".',
-        'Your parent is ' + threadId(thread) + '. Read your assignment immediately by running this command as an argument array:',
-        JSON.stringify([process.execPath, fileURLToPath(import.meta.url), 'part-read', '--data-dir', dataDir, '--thread', threadId(thread), '--subfeature', String(index), '--assignment', request.requestId]),
-        'Keep those helper arguments for part-progress. Report the outcome to the main coordinator.',
+        'You are the coordinator for subfeature ' + request.path + ' (' + request.name + '). Read ' + JSON.stringify(guide) + ', section "Subfeature coordinator".',
+        'Your main run thread is ' + threadId(thread) + (request.parentThread ? ' and your direct parent coordinator is ' + request.parentThread : '') + '.',
+        'Read your assignment immediately by running this command as an argument array:',
+        JSON.stringify([process.execPath, fileURLToPath(import.meta.url), 'part-read', '--data-dir', dataDir, '--thread', threadId(thread), '--subfeature', request.path, '--assignment', request.requestId]),
+        'Keep those helper arguments for part-progress, launch-executor, call-shared, and (if this subfeature is too large) part-split.',
+        ...(shared.length ? ['Enabled shared on-demand roles (call directly via call-shared instead of escalating to the main coordinator): '
+          + shared.map(({ id, label }) => label + ' (' + id + ')').join(', ') + '.'] : []),
+        'Coordinator rules: never edit source code, tests, docs, or run builds/stands yourself—delegate to roles. Stay silent during normal running progress; wake your parent only through part-progress on waiting (with escalation reason), done, or stopped. Keep done summary to 1-2 short sentences in plain human language for the panel (put hashes, CI IDs, verdicts, and report paths in status.md and your thread reply).',
       ].join('\n');
-      const name = ('Coordinator · ' + index + ' · ' + before.crew.subfeatures[index - 1]).slice(0, 120);
-      const result = await hostCommand(dataDir, workspace,
-        ['delegate', 'start', '--harness', 'codex', '--parent-thread', threadId(thread), '--cwd', workspace,
-          '--task-name', name, '--task', crewMessage(threadId(thread), message),
-          '--request-id', request.requestId, '--watch', 'true', '--format', 'compact']);
-      await registerPart(before, index, result.thread, request.requestId);
+      const name = ('Coordinator · ' + request.path + ' · ' + request.name).slice(0, 120);
+      const coord = before.crew?.coordinator;
+      const coordHarness = coord?.harness || 'codex';
+      const result = await hostCommand(dataDir, workspace, [
+        'delegate', 'start', '--harness', coordHarness, '--parent-thread', parentForHost, '--cwd', workspace,
+        '--task-name', name, '--task', crewMessage(parentForHost, message),
+        ...(coord?.model ? ['--model', coord.model] : []),
+        ...(coord?.thinking ? ['--thinking', coord.thinking] : []),
+        '--request-id', request.requestId, '--watch', 'false', '--format', 'compact',
+      ]);
+      await registerPart(before, request.path, result.thread, request.requestId);
       return result;
     }
+    if (before.crew?.subfeatureCoordinators && caller && threadId(thread) !== threadId(caller)) throw new Error('Only the main coordinator can update the shared run.');
     const file = path.join(path.dirname(before.journal), 'status.json');
     const previous = await readJson(file);
     if (command === 'split') {

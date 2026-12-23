@@ -1,3 +1,11 @@
+# Crew 1.6.0
+
+- **Configurable coordinator model (inherited by subfeature coordinators).** **Team** now includes a **Coordinator** provider, model, and reasoning selector—pre-filled from the open chat or composer when launched via **Crew**, saved in presets and **Same as last run**, and inherited automatically by all subfeature and nested coordinators launched via `dispatch` instead of hardcoding Codex.
+- **Shared on-demand roles.** Mark any role in **Edit roles** as a **Shared on-demand role** to run a single chat shared across the whole run. Shared roles appear in their own block in **Team** with an explanation that all coordinators receive them automatically, can be enabled without assigning a stage, and can be called directly via `call-shared` with mailbox queuing—while stage executors are automatically instructed to request shared resources through their coordinator.
+- **Nested subfeature coordinators.** A subfeature coordinator can split a heavy subfeature into nested subfeatures (up to 3 levels deep, such as `4.1` and `4.2`), each with its own coordinator, isolated executors, iteration limit, and optional architect-approved parallel waves. The Crew panel renders the nested tree.
+- **Escalation-only subfeature reporting and concise summaries.** Subfeature coordinators launch without a parent watch and stay silent during routine `running` progress, notifying their direct parent coordinator through `part-progress` only on explicit escalations (`waiting` with a reason) or terminal handoffs (`done`/`stopped`). Completed subfeatures use short plain-language summaries, and long summaries in the Crew panel collapse to two lines with a toggle.
+- **Coordinator anti-drift safeguards.** Stricter coordinator boundaries and helper reminders keep long-running coordinators delegating to roles and updating Crew progress instead of editing project code or running builds directly.
+
 # Crew 1.4.4
 
 - Collapsed roles in **Team** show the provider icon beside the selected model.

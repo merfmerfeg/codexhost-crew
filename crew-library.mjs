@@ -111,18 +111,27 @@ export function orderedCrewStages(stages) {
 }
 
 export function crewConfiguration(input, library) {
-  const roles = new Set(library.roles.map(({ id }) => id));
+  const roleMap = new Map(library.roles.map((role) => [role.id, role]));
   const assignments = Object.fromEntries(library.stages.filter(({ id }) => Object.hasOwn(input?.assignments ?? {}, id))
-    .map(({ id, role }) => [id, id === 'acceptance' || !roles.has(input.assignments[id]) ? role : input.assignments[id]]));
+    .map(({ id, role }) => [id, id === 'acceptance' || !roleMap.has(input.assignments[id]) ? role : input.assignments[id]]));
   const enabledRoles = [...new Set(Object.values(assignments).filter((role) => role !== 'user'))];
   const parallel = input?.split === true && input.parallel === true;
   if (parallel && !enabledRoles.includes('architect')) enabledRoles.push('architect');
+  const requestedShared = Array.isArray(input?.enabledRoles) ? input.enabledRoles : Object.keys(input?.team ?? {});
+  for (const id of requestedShared) {
+    if (roleMap.get(id)?.shared === true && !enabledRoles.includes(id)) enabledRoles.push(id);
+  }
   const team = {};
   for (const role of enabledRoles) {
     const choice = crewModelChoice(input.team?.[role]);
     if (choice) team[role] = choice;
   }
-  return { assignments, enabledRoles, split: input?.split === true, parallel, maxIterations: crewIterationLimit(input?.maxIterations), team };
+  const coordinator = crewModelChoice(input?.coordinator);
+  return {
+    assignments, enabledRoles, split: input?.split === true, parallel,
+    maxIterations: crewIterationLimit(input?.maxIterations), team,
+    ...(coordinator ? { coordinator } : {}),
+  };
 }
 
 export const crewPresetNameKey = (label) => typeof label === 'string' ? label.trim().normalize('NFC').toLowerCase() : '';
@@ -153,9 +162,10 @@ export function checkedCrewLibrary(input) {
     return values;
   }
   const roles = entries(input.roles, defaults.roles, 'role').map((entry, index) => {
-    const { icon } = input.roles[index];
+    const { icon, shared } = input.roles[index];
     if (!crewRoleIcons.some(({ id }) => id === icon)) throw new Error('Choose a role icon.');
-    return { ...entry, icon };
+    if (shared !== undefined && typeof shared !== 'boolean') throw new Error('Invalid shared setting for ' + entry.label + '.');
+    return { ...entry, icon, ...(shared === true ? { shared: true } : {}) };
   });
   const stages = orderedCrewStages(entries(input.stages, defaults.stages, 'stage').map((entry, index) => {
     const { group, role } = input.stages[index];
@@ -189,6 +199,12 @@ export function replaceCrewRole(library, draft, role, replacement) {
   const replace = (config) => {
     for (const stage of Object.keys(config.assignments)) {
       if (config.assignments[stage] === role) config.assignments[stage] = replacement;
+    }
+    if (Array.isArray(config.enabledRoles)) {
+      config.enabledRoles = [...new Set(config.enabledRoles.map((id) => id === role ? replacement : id))];
+    }
+    if (Array.isArray(config.sharedRoles)) {
+      config.sharedRoles = config.sharedRoles.filter((id) => id !== role);
     }
     if (config.team[role] && !config.team[replacement]) config.team[replacement] = config.team[role];
     delete config.team[role];

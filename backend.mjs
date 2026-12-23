@@ -213,6 +213,48 @@ export function activate(ctx, execute = run) {
   ctx.handle('crewProviders', async ({ workspace }) => catalog(await project(workspace)));
   ctx.handle('crewModels', async ({ workspace, harness }) => models(await project(workspace), harness));
 
+  async function threadModelChoice(workspace, id, snapshot) {
+    let harness = typeof snapshot?.harnessId === 'string' ? snapshot.harnessId.trim() : '';
+    let model = typeof snapshot?.model === 'string' ? snapshot.model.trim() : '';
+    let thinking = typeof snapshot?.thinking === 'string' ? snapshot.thinking.trim() : '';
+    if (!harness || !model) {
+      let cursor = null;
+      for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+        const args = ['thread', 'list', '--limit', '100', '--sort', 'updated-desc', '--format', 'json'];
+        if (cursor) args.push('--cursor', cursor);
+        const page = await host(args, workspace).catch(() => null);
+        const rows = Array.isArray(page?.threads) ? page.threads : [];
+        const match = rows.find((entry) => entry?.threadId && threadId(entry.threadId) === id);
+        if (match) {
+          harness = harness || (typeof match.harnessId === 'string' ? match.harnessId.trim() : '');
+          model = model || (typeof match.model === 'string' ? match.model.trim() : '');
+          thinking = thinking || (typeof match.thinking === 'string' ? match.thinking.trim() : '');
+          break;
+        }
+        cursor = page?.nextCursor ?? null;
+        if (!cursor) break;
+      }
+    }
+    if (!harness) return null;
+    if (!model) {
+      const available = await models(workspace, harness).catch(() => null);
+      const fallback = available?.models.find((entry) => entry.id === available.defaultModel) ?? available?.models[0];
+      if (!fallback) return { harness, model: '', thinking: '' };
+      model = fallback.id;
+      if (!thinking) {
+        thinking = fallback.thinking.includes(available.defaultThinking) ? available.defaultThinking : fallback.thinking[0] ?? '';
+      }
+    }
+    return { harness, model, thinking };
+  }
+
+  ctx.handle('crewThreadModel', async ({ workspace, thread }) => {
+    const dir = await project(workspace);
+    const id = threadId(thread);
+    const current = await host(['thread', 'read', id, '--format', 'json'], dir).catch(() => null);
+    return threadModelChoice(dir, id, current);
+  });
+
   function attachmentBytes(data, limit) {
     if (typeof data !== 'string' || data.length > Math.ceil(limit / 3) * 4 || !/^[A-Za-z\d+/]*={0,2}$/.test(data)) {
       throw new Error('An attachment could not be read.');
@@ -328,7 +370,16 @@ export function activate(ctx, execute = run) {
       }
       const usedRoles = new Set(plan.stages.map(({ role }) => role));
       if (plan.parallel) usedRoles.add('architect');
+      for (const role of plan.roles ?? []) {
+        if (role?.shared === true && plan.enabledRoles?.includes(role.id)) usedRoles.add(role.id);
+      }
       usedRoles.delete('user');
+      let coordinator = plan.coordinator ?? null;
+      if (!coordinator && coordinatorThread && current?.harnessId) {
+        const detected = await threadModelChoice(workspace, coordinatorThread, current);
+        if (detected?.harness && detected.model) coordinator = detected;
+        else if (detected?.harness) coordinator = { harness: detected.harness, model: '', thinking: '' };
+      }
       const modelInfo = Object.fromEntries(await Promise.all([...usedRoles].map(async (role) => {
         const choice = plan.team[role];
         const available = await models(workspace, choice.harness).catch(() => null);
@@ -338,6 +389,18 @@ export function activate(ctx, execute = run) {
         }
         return [role, { label: model.label, levels: model.thinking }];
       })));
+      if (plan.coordinator) {
+        const available = await models(workspace, plan.coordinator.harness).catch(() => null);
+        const model = available?.models.find(({ id }) => id === plan.coordinator.model);
+        if (!available?.ready || !model || (plan.coordinator.thinking && !model.thinking.includes(plan.coordinator.thinking))) {
+          throw new Error('The selected provider, model or reasoning level is unavailable for coordinator.');
+        }
+        modelInfo._coordinator = { label: model.label, levels: model.thinking };
+      } else if (coordinator?.harness && coordinator.model) {
+        const available = await models(workspace, coordinator.harness).catch(() => null);
+        const model = available?.models.find(({ id }) => id === coordinator.model);
+        if (model) modelInfo._coordinator = { label: model.label, levels: model.thinking };
+      }
       await mkdir(directory, { recursive: true });
       const files = [];
       for (const { name, bytes } of attachments) {
@@ -348,7 +411,7 @@ export function activate(ctx, execute = run) {
       }
       const fallback = crewFallbackName(plan.description);
       const name = useAutomaticName ? current?.title?.trim().slice(0, 100) || fallback : plan.name;
-      record = { digest, workspace, plan: { ...plan, name, slug: crewSlug(name), modelInfo }, attachments: files,
+      record = { digest, workspace, plan: { ...plan, ...(coordinator ? { coordinator } : {}), name, slug: crewSlug(name), modelInfo }, attachments: files,
         ...(coordinatorThread ? { coordinatorThread } : {}) };
       await writeJson(recordPath, record);
     }
@@ -370,11 +433,16 @@ export function activate(ctx, execute = run) {
     const file = path.join(requestFolder, 'task.md');
     try {
       await writeFile(file, message, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+      const coord = record.plan.coordinator;
+      const coordHarness = coord?.harness || 'codex';
       const thread = coordinatorThread
         ? await sendCoordinatorLaunch(coordinatorThread, workspace, requestId, file)
         : threadId((await host([
-          'delegate', 'start', '--harness', 'codex', '--cwd', workspace,
-          '--task-name', title, '--task-file', file, '--request-id', requestId, '--format', 'compact',
+          'delegate', 'start', '--harness', coordHarness, '--cwd', workspace,
+          '--task-name', title, '--task-file', file,
+          ...(coord?.model ? ['--model', coord.model] : []),
+          ...(coord?.thinking ? ['--thinking', coord.thinking] : []),
+          '--request-id', requestId, '--format', 'compact',
         ], workspace, true)).thread);
       await writeJson(recordPath, { ...record, thread });
       if (!coordinatorThread && useAutomaticName) {
