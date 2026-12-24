@@ -19,8 +19,20 @@ const subCoordinatorReminder = 'You are a subfeature coordinator. Delegate work 
 function sharedRolesSummary(plan) {
   const shared = enabledSharedRoles(plan);
   if (!shared.length) return '';
-  return ' Enabled shared on-demand roles (call directly via call-shared): '
+  return ' Enabled shared resources (call directly via call-shared): '
     + shared.map(({ id, label }) => label + ' (' + id + ')').join(', ') + '.';
+}
+
+function sharedRolesBrief(plan) {
+  const shared = enabledSharedRoles(plan);
+  if (!shared.length) return [];
+  const lines = [
+    'Enabled shared resources (call directly via call-shared instead of escalating to the main coordinator):',
+  ];
+  for (const { id, label, sharedRules } of shared) {
+    lines.push('- ' + label + ' (' + id + ')' + (sharedRules?.trim() ? ': ' + sharedRules.trim() : ''));
+  }
+  return lines;
 }
 
 function claimedCrew(feature) {
@@ -207,15 +219,14 @@ async function main() {
       if (request.thread) return { thread: request.thread, resumed: true };
       const parentForHost = request.parentThread ?? threadId(thread);
       const guide = fileURLToPath(new URL('../skill/crew/subfeatures.md', import.meta.url));
-      const shared = enabledSharedRoles(before.crew);
+      const sharedLines = sharedRolesBrief(before.crew);
       const message = [
         'You are the coordinator for subfeature ' + request.path + ' (' + request.name + '). Read ' + JSON.stringify(guide) + ', section "Subfeature coordinator".',
         'Your main run thread is ' + threadId(thread) + (request.parentThread ? ' and your direct parent coordinator is ' + request.parentThread : '') + '.',
         'Read your assignment immediately by running this command as an argument array:',
         JSON.stringify([process.execPath, fileURLToPath(import.meta.url), 'part-read', '--data-dir', dataDir, '--thread', threadId(thread), '--subfeature', request.path, '--assignment', request.requestId]),
         'Keep those helper arguments for part-progress, launch-executor, call-shared, and (if this subfeature is too large) part-split.',
-        ...(shared.length ? ['Enabled shared on-demand roles (call directly via call-shared instead of escalating to the main coordinator): '
-          + shared.map(({ id, label }) => label + ' (' + id + ')').join(', ') + '.'] : []),
+        ...sharedLines,
         'Coordinator rules: never edit source code, tests, docs, or run builds/stands yourself—delegate to roles. Stay silent during normal running progress; wake your parent only through part-progress on waiting (with escalation reason), done, or stopped. Keep done summary to 1-2 short sentences in plain human language for the panel (put hashes, CI IDs, verdicts, and report paths in status.md and your thread reply).',
       ].join('\n');
       const name = ('Coordinator · ' + request.path + ' · ' + request.name).slice(0, 120);

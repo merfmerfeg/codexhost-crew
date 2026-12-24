@@ -383,6 +383,14 @@ async function resolveSubfeatureCoordinatorThreads(feature) {
   return allSubfeatureCoordinatorThreads(feature);
 }
 
+function normalizeWorkspacePath(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let cleaned = value.trim();
+  if (process.platform === 'win32') cleaned = cleaned.replace(/^\\\\\?\\/, '');
+  const resolved = path.resolve(cleaned);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 // Verify the recorded parent, workspace, and harness against the Host's public delegation
 // listing, so the executor is proven to be a child of the recorded parent with the assigned
 // workspace and harness. The public `thread list --parent` CLI is the supported route on
@@ -395,7 +403,9 @@ async function verifyHostParent(dataDir, workspace, id, executor) {
   // there is no `thread` field, so match the canonical id.
   const row = rows.find((entry) => entry?.threadId && threadId(entry.threadId) === id);
   if (!row) throw new Error('The executor thread is not a delegation of the recorded parent.');
-  if (typeof row.cwd !== 'string' || row.cwd !== executor.cwd) {
+  const hostCwd = normalizeWorkspacePath(row.cwd);
+  const expectedCwd = normalizeWorkspacePath(executor.cwd);
+  if (!hostCwd || !expectedCwd || hostCwd !== expectedCwd) {
     throw new Error('The executor workspace does not match the Host record.');
   }
   if (typeof row.harnessId !== 'string' || row.harnessId.toLowerCase() !== executor.harness.toLowerCase()) {

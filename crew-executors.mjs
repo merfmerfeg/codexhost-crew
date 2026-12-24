@@ -148,15 +148,19 @@ export async function registerExecutor(feature, { receipt, role, stage, parent }
 function sharedRolesNotice(plan, currentRoleId) {
   const others = enabledSharedRoles(plan).filter(({ id }) => id !== currentRoleId);
   if (!others.length) return '';
-  const items = others.map(({ label, prompt }) => {
+  const items = others.map(({ label, prompt, sharedRules }) => {
+    if (typeof sharedRules === 'string' && sharedRules.trim()) {
+      return '- ' + label + ':\n' + sharedRules.trim();
+    }
     const summary = typeof prompt === 'string'
       ? prompt.trim().replace(/\s+/g, ' ').slice(0, 220) : '';
-    return '- ' + label + (summary ? ': ' + summary : '');
+    return '- ' + label + (summary ? ': ' + summary : '')
+      + ' Coordinate access or requests for this shared resource through your coordinator.';
   });
   return [
-    'Shared on-demand roles in this Crew run:',
+    'Shared resources in this Crew run:',
     ...items,
-    'Do not access or operate resources owned by these shared roles directly (for example via SSH, remote servers, or shared test stands). When you need an operation on them, stop and tell your coordinator the exact inputs needed; your coordinator will call the shared role and send the result back to you.',
+    'Follow the rules above when working with these shared resources. When an operation, slot, or assistance from a resource owner is needed, ask your coordinator (coordinators contact the resource owner via call-shared).',
   ].join('\n');
 }
 
@@ -377,10 +381,10 @@ export async function readExecutor(feature, rawThreadId) {
 }
 
 const sharedRoleGuidance = [
-  'You are a shared on-demand Crew role for this run.',
-  'Multiple coordinators (main and subfeature coordinators) may send you requests.',
+  'You are a shared resource owner for this Crew run.',
+  'Coordinators (main and subfeature) send you requests via call-shared.',
   'Requests arriving while you are busy wait in your mailbox and are delivered in order.',
-  'Handle each request cleanly, preserve shared resource state, avoid artificial wall-clock timers, and report the outcome clearly back in this thread so the requesting coordinator can read it.',
+  'Follow your role prompt, keep shared resource state clean, avoid artificial wall-clock timers, and report each outcome clearly in this thread so the requesting coordinator can read it.',
 ].join(' ');
 
 async function listSharedExecutors(feature) {

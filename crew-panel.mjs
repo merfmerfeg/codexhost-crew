@@ -218,7 +218,7 @@ export function renderCrewPanel(root, view, api, layout) {
       : roleSteps.length && roleSteps.every((item) => completedKeys.has(item.key)) ? 'done'
       : isShared && !roleSteps.length ? 'shared' : 'queued';
     const details = [detail.provider, detail.model, detail.level ? crewLevel(detail.level) : ''].filter(Boolean).join(' · ');
-    const assignedStages = [...(isShared ? ['Shared · on-demand'] : []), ...new Set(roleSteps.map(({ label }) => label))].join(' · ');
+    const assignedStages = [...(isShared ? ['Shared resource'] : []), ...new Set(roleSteps.map(({ label }) => label))].join(' · ');
     return '<div class="cc-team-person' + (roleState === 'working' ? ' cc-on' : '') + '">' + roleIcon(role) + '<div>'
       + html(detail.name) + (details ? '<small>' + html(details) + '</small>' : '')
       + (assignedStages ? '<small class="cc-role-assignments" hidden>' + html(assignedStages) + '</small>' : '')
@@ -237,8 +237,8 @@ export function renderCrewPanel(root, view, api, layout) {
   const sharedTeamRoles = visibleTeamRoles.filter((role) => roleDefinition(role)?.shared === true);
   const team = coordinatorRow + stageTeamRoles.map(renderTeamRole).join('');
   const sharedTeam = sharedTeamRoles.length
-    ? '<div class="cc-panel-shared"><h4 class="cc-plan-group">Shared on-demand roles</h4>'
-      + '<p class="cc-shared-note">All coordinators receive these roles automatically.</p>'
+    ? '<div class="cc-panel-shared"><h4 class="cc-plan-group">Shared resources</h4>'
+      + '<p class="cc-shared-note">Rules are shared with all coordinators and executors.</p>'
       + '<div class="cc-team-rows">' + sharedTeamRoles.map(renderTeamRole).join('') + '</div></div>'
     : '';
   const history = terminal && progress.history?.length ? '<section class="cc-history"><h3 class="cc-section-title">History</h3>'

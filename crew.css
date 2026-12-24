@@ -724,6 +724,7 @@ button.cc-role-chip:not(:disabled) { cursor: pointer; }
 .cc-edit-prompt > div { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .cc-edit-prompt label { font: var(--crew-type-caption); color: var(--crew-text-2); }
 .crew-surface .cc-edit-prompt textarea { flex: 1; min-height: 140px; padding: 12px; resize: none; font: var(--crew-type-mono-name); }
+.crew-surface .cc-edit-prompt-pair textarea { min-height: 112px; }
 .cc-edit-count { white-space: nowrap; margin-inline-start: auto; }
 .cc-edit-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cc-edit-used { display: flex; gap: 6px; align-items: center; flex: 1; flex-wrap: wrap; font: var(--crew-type-caption); color: var(--crew-text-3); }

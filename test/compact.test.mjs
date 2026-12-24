@@ -885,6 +885,20 @@ test('a workspace mismatch against the Host record is rejected', async () => {
   }
 });
 
+test('equivalent normalized workspace paths match the Host record during compaction', async () => {
+  const fixture = await createFixture({ owner: 'external', harnessId: 'opencode', commandItems: true, completeAfterMs: 40, settleStatus: 'completed', parent: 'coordinator-thread' });
+  try {
+    const variant = process.platform === 'win32'
+      ? ('\\\\?\\' + fixture.workspace.replaceAll('\\', '/').toLowerCase() + '/')
+      : (fixture.workspace + '/.');
+    await registerExecutorIn(fixture, 'executor-thread', 'opencode', variant, { parent: 'coordinator-thread', assignmentTurnId: 'turn-1' });
+    const result = await compactExecutor(fixture.feature, 'executor-thread', 'turn-1', fixture.dataDir, 'coordinator-thread', 3000);
+    assert.equal(result.status, 'completed');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('an unreadable split-state coordinator file is rejected', async () => {
   const fixture = await createFixture({
     owner: 'external', harnessId: 'opencode', completeAfterMs: 40, settleStatus: 'completed', parent: 'coordinator-thread',

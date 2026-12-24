@@ -162,10 +162,17 @@ export function checkedCrewLibrary(input) {
     return values;
   }
   const roles = entries(input.roles, defaults.roles, 'role').map((entry, index) => {
-    const { icon, shared } = input.roles[index];
+    const { icon, shared, sharedRules } = input.roles[index];
     if (!crewRoleIcons.some(({ id }) => id === icon)) throw new Error('Choose a role icon.');
     if (shared !== undefined && typeof shared !== 'boolean') throw new Error('Invalid shared setting for ' + entry.label + '.');
-    return { ...entry, icon, ...(shared === true ? { shared: true } : {}) };
+    if (sharedRules !== undefined && (typeof sharedRules !== 'string' || sharedRules.includes('\0'))) {
+      throw new Error('Invalid rules for ' + entry.label + '.');
+    }
+    return {
+      ...entry,
+      icon,
+      ...(shared === true ? { shared: true, ...(sharedRules?.trim() ? { sharedRules } : {}) } : {}),
+    };
   });
   const stages = orderedCrewStages(entries(input.stages, defaults.stages, 'stage').map((entry, index) => {
     const { group, role } = input.stages[index];

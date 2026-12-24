@@ -83,9 +83,11 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     const icon = rolesMode ? '<span class="cc-edit-tile">' + crewIcon(entry.icon) + '</span>'
       : '<span class="cc-edit-grip"' + (pinned ? '' : ' draggable="true" data-drag="' + entry.id + '"')
         + '>' + crewIcon(pinned ? 'lock' : 'grip') + '</span>';
-    const changed = built && (Object.keys(built).some((key) => built[key] !== entry[key]) || Boolean(entry.shared) !== Boolean(built.shared));
+    const changed = built && (Object.keys(built).some((key) => built[key] !== entry[key])
+      || Boolean(entry.shared) !== Boolean(built.shared)
+      || (entry.sharedRules ?? '') !== (built.sharedRules ?? ''));
     const stageNames = defaultsFor(entry.id).map(({ label }) => label).join(', ');
-    const sharedMeta = entry.shared ? 'Shared · on-demand' : '';
+    const sharedMeta = entry.shared ? 'Shared resource' : '';
     const meta = rolesMode ? html([sharedMeta, stageNames].filter(Boolean).join(' · ') || 'Not used in any stage') : roleTag(entry.role);
     return '<li data-row="' + entry.id + '">' + button('select', icon + '<span class="cc-edit-row-copy"><strong>'
       + html(entry.label || 'Untitled ' + kind) + '</strong><small>' + meta
@@ -99,7 +101,7 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     list.innerHTML = rolesMode
       ? group('Built-in', items().filter((entry) => builtin(entry.id) && !entry.shared))
         + group('Custom', items().filter((entry) => !builtin(entry.id) && !entry.shared))
-        + group('Shared on-demand', items().filter((entry) => entry.shared === true))
+        + group('Shared resources', items().filter((entry) => entry.shared === true))
       : crewGroups.map(({ id, label }) => '<div class="cc-edit-group" data-group="' + id + '"><h3>' + label + '</h3><ul>'
         + items().filter(({ group }) => group === id).map(row).join('') + '</ul></div>').join('')
         + '<p class="cc-edit-reorder">Drag stages to reorder, or use Alt+↑ and Alt+↓.</p>';
@@ -175,24 +177,38 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     const used = rolesMode ? defaultsFor(entry.id).map(({ label }) => label) : presets;
     const usage = used.length ? (rolesMode ? 'Used in' : 'In presets') + used.map((label) => '<span>' + html(label) + '</span>').join('')
       : rolesMode ? 'Not used in any stage' : 'Turn this stage on in the launch window.';
+    const isSharedRole = rolesMode && entry.shared === true;
     const sharedField = rolesMode
       ? '<label class="cc-toggle-row cc-edit-shared"><input type="checkbox" class="cc-switch" data-field="shared"' + (entry.shared ? ' checked' : '')
-        + '><span>Shared on-demand role<small>One chat shared across the whole run. Appears in the Shared on-demand block in Team without needing a stage. All coordinators automatically receive information about this role and can call it directly.</small></span></label>'
+        + '><span>Shared resource / on-demand role<small>One chat shared across the whole run. Appears in the Shared resources block in Team without needing a stage.</small></span></label>'
       : '';
-    const promptHint = rolesMode ? 'Who this agent is and how it works'
+    const sharedRulesText = entry.sharedRules ?? '';
+    const sharedRulesField = isSharedRole
+      ? '<div class="cc-edit-prompt cc-edit-prompt-pair"><div><label for="crew-edit-shared-rules">Rules for other agents</label>'
+        + '<small>How coordinators and stage executors should work with this resource</small></div>'
+        + '<textarea class="cc-input" id="crew-edit-shared-rules" data-field="sharedRules" placeholder="Example: Request a slot from this resource via the coordinator before using the stand, run commands within your slot, and release it when done."></textarea>'
+        + '<div><small>Sent automatically to all coordinators and stage executors (including after compaction).</small>'
+        + '<small class="cc-edit-count" data-count="sharedRules">' + sharedRulesText.length + ' characters</small></div></div>'
+      : '';
+    const promptLabel = isSharedRole ? 'Resource owner prompt' : 'Prompt';
+    const promptHint = isSharedRole ? 'How this resource owner handles requests and maintains the resource'
+      : rolesMode ? 'Who this agent is and how it works'
       : pinned ? 'What the coordinator presents before acceptance' : 'What to do at this stage and what result to give';
+    const promptFoot = isSharedRole ? 'Sent only to this resource owner’s chat when it starts.'
+      : rolesMode ? 'The agent receives the role prompt first, then the stage prompt.'
+      : pinned ? 'The coordinator uses this prompt for your acceptance checklist.' : 'The agent receives this after the role prompt.';
     fields.innerHTML = button('list', crewIcon('back') + title, 'cc-text-button cc-edit-show-list')
       + (rolesMode ? '<div class="cc-edit-row-fields cc-edit-role-fields">' + icon + name + '</div>' + sharedField : name + stageFields)
-      + '<div class="cc-edit-prompt"><div><label for="crew-edit-prompt">Prompt</label><small>' + promptHint + '</small></div>'
+      + sharedRulesField
+      + '<div class="cc-edit-prompt' + (isSharedRole ? ' cc-edit-prompt-pair' : '') + '"><div><label for="crew-edit-prompt">' + promptLabel + '</label><small>' + promptHint + '</small></div>'
       + '<textarea class="cc-input" id="crew-edit-prompt" data-field="prompt"></textarea>'
-      + '<div><small>' + (rolesMode ? 'The agent receives the role prompt first, then the stage prompt.'
-        : pinned ? 'The coordinator uses this prompt for your acceptance checklist.' : 'The agent receives this after the role prompt.')
-      + '</small><small class="cc-edit-count">' + entry.prompt.length + ' characters</small></div></div>'
+      + '<div><small>' + promptFoot + '</small><small class="cc-edit-count" data-count="prompt">' + entry.prompt.length + ' characters</small></div></div>'
       + '<div class="cc-edit-actions"><div class="cc-edit-used">' + usage + '</div>'
       + (pinned ? '' : button('duplicate', 'Duplicate'))
       + (built ? button('reset', 'Reset to default') : button('delete', 'Delete ' + kind, 'cc-button cc-danger')) + '</div>'
       + confirmMarkup(entry);
     fields.querySelector('[data-field="prompt"]').value = entry.prompt;
+    if (isSharedRole) fields.querySelector('[data-field="sharedRules"]').value = sharedRulesText;
   }
 
   function draw() {
@@ -257,10 +273,16 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
       return;
     }
     const key = target.dataset.field;
-    if (!['label', 'prompt'].includes(key)) return;
-    selected()[key] = target.value;
+    if (!['label', 'prompt', 'sharedRules'].includes(key)) return;
+    if (key === 'sharedRules') {
+      if (target.value) selected().sharedRules = target.value;
+      else delete selected().sharedRules;
+    } else selected()[key] = target.value;
     if (key === 'label') drawList();
-    else fields.querySelector('.cc-edit-count').textContent = target.value.length + ' characters';
+    else {
+      const counter = fields.querySelector('.cc-edit-count[data-count="' + key + '"]');
+      if (counter) counter.textContent = target.value.length + ' characters';
+    }
     error = '';
     updateStatus();
   };
@@ -325,7 +347,10 @@ export function openCrewEditor(root, { mode, library, draft, onSave, onClose }) 
     if (edit === 'list') showForm = false;
     if (edit === 'reset') {
       const originalEntry = builtin(current);
-      if (rolesMode) delete entry.shared;
+      if (rolesMode) {
+        delete entry.shared;
+        delete entry.sharedRules;
+      }
       if (!rolesMode && current !== 'acceptance') {
         const inGroup = defaults.stages.filter(({ group, id }) => group === originalEntry.group && id !== 'acceptance');
         const firstAfter = inGroup.slice(inGroup.indexOf(originalEntry) + 1)

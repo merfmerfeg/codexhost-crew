@@ -24,7 +24,7 @@ For a terminal snapshot use `kind: "done"` or `"stopped"`, `completed`, and `sum
 
 Use `launch-executor --stage <stage> --task <task>` for a new stage assignment, the next stage assigned to the same role, or rework. The helper reuses the role's chat and runs the harness's `/compact` before sending the assignment. A fresh thread receives its saved prompts and first task immediately.
 
-Use `call-shared --role <roleId> --task <task>` (adding `--thread <main> --subfeature <path>` from a subfeature coordinator) to contact an enabled shared on-demand role. All coordinators share one run-wide chat for that role; busy requests wait in its Host mailbox and notify only the requesting coordinator when finished.
+Use `call-shared --role <roleId> --task <task>` (adding `--thread <main> --subfeature <path>` from a subfeature coordinator) to contact an enabled shared resource owner. All coordinators share one run-wide chat for that resource; busy requests wait in its Host mailbox and notify only the requesting coordinator when finished. Any `sharedRules` saved on the resource are passed to coordinators and automatically injected into stage executor assignments.
 
 To add context to an active role thread, use `send-message --thread <recipient> --task <message>` with the same helper path and data directory. The note shows the sending chat and goes to the mailbox if the recipient is busy. Use the Host's answer command for a pending question. These paths leave compaction for the next stage assignment.
 

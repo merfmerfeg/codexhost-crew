@@ -275,13 +275,18 @@ test('shared on-demand roles survive library/presets without stages and route su
     label: 'Stand Operator',
     icon: 'terminal',
     shared: true,
-    prompt: 'Manage the shared test stand cleanly without artificial wall-clock timers.',
+    sharedRules: 'Request a slot (s1..s3) through your coordinator, run checks directly inside that slot, and release it when finished.',
+    prompt: 'Manage slots and maintain the shared test stand cleanly without artificial wall-clock timers.',
   };
   const library = defaultCrewLibrary();
   library.roles.push(sharedRole);
   const checkedLib = checkedCrewLibrary(library);
   assert.equal(checkedLib.roles.find(({ id }) => id === sharedRole.id).shared, true);
+  assert.equal(checkedLib.roles.find(({ id }) => id === sharedRole.id).sharedRules, sharedRole.sharedRules);
   assert.equal('shared' in checkedLib.roles.find(({ id }) => id === 'developer'), false);
+  const nonSharedCopy = structuredClone(checkedLib);
+  delete nonSharedCopy.roles.find(({ id }) => id === sharedRole.id).shared;
+  assert.equal('sharedRules' in checkedCrewLibrary(nonSharedCopy).roles.find(({ id }) => id === sharedRole.id), false);
 
   const sharedDraft = {
     description: 'Verify shared stand access',
@@ -330,8 +335,8 @@ test('shared on-demand roles survive library/presets without stages and route su
   const surface = {};
   renderCrewPanel(surface, await handlers.get('panel')({ crew: true, thread: 'root-shared' }), {}, { mode: 'rail' });
   assert.match(surface.innerHTML, /cc-panel-shared/);
-  assert.match(surface.innerHTML, /Shared on-demand roles/);
-  assert.match(surface.innerHTML, /All coordinators receive these roles automatically/);
+  assert.match(surface.innerHTML, /Shared resources/);
+  assert.match(surface.innerHTML, /Rules are shared with all coordinators and executors/);
   assert.match(surface.innerHTML, /Stand Operator/);
   assert.match(surface.innerHTML, />shared</);
 
@@ -348,6 +353,7 @@ test('shared on-demand roles survive library/presets without stages and route su
   const ctx1 = await runHelper('sub-1', ['part-read', '--thread', 'root-shared', '--subfeature', '1']);
   assert.equal(ctx1.sharedRoles.length, 1);
   assert.equal(ctx1.sharedRoles[0].id, sharedRole.id);
+  assert.equal(ctx1.sharedRoles[0].sharedRules, sharedRole.sharedRules);
   assert.match(ctx1.coordinatorReminder, /Stand Operator/);
 
   // Launching a stage executor automatically informs it about enabled shared roles and to ask its coordinator instead of touching them directly.
@@ -377,10 +383,12 @@ test('shared on-demand roles survive library/presets without stages and route su
   const calls = (await readFile(path.join(dir, 'host-calls.jsonl'), 'utf8')).trim().split('\n').map(l => JSON.parse(l));
   const coordLaunch = calls.find((c) => c.cmd === 'delegate' && c.args[c.args.indexOf('--task-name') + 1].startsWith('Coordinator'));
   assert.match(coordLaunch.taskContent, /Stand Operator/);
+  assert.match(coordLaunch.taskContent, /Request a slot \(s1\.\.s3\)/);
   const devCall = calls.find((c) => c.cmd === 'delegate' && c.args[c.args.indexOf('--task-name') + 1].startsWith('Developer'));
-  assert.match(devCall.taskContent, /Shared on-demand roles in this Crew run/);
+  assert.match(devCall.taskContent, /Shared resources in this Crew run/);
   assert.match(devCall.taskContent, /Stand Operator/);
-  assert.match(devCall.taskContent, /Do not access or operate resources owned by these shared roles directly/);
+  assert.match(devCall.taskContent, /Request a slot \(s1\.\.s3\)/);
+  assert.doesNotMatch(devCall.taskContent, /Do not access or operate resources owned by these shared roles directly/);
   const sharedLaunches = calls.filter((c) => c.cmd === 'delegate' && c.args[c.args.indexOf('--task-name') + 1].startsWith('Stand Operator'));
   assert.equal(sharedLaunches.length, 1);
   assert.equal(sharedLaunches[0].args[sharedLaunches[0].args.indexOf('--parent-thread') + 1], 'root-shared');

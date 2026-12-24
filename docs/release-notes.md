@@ -1,3 +1,8 @@
+# Crew 1.6.1
+
+- **Shared resources with separate rules for other agents.** Shared roles in **Edit roles** now have two dedicated text fields: **Rules for other agents** (automatically sent to all coordinators and stage executors, including after compaction, without forcing a built-in prohibition on direct access) and **Resource owner prompt** (sent only to the resource owner's chat). This supports both slot/lease dispatchers and strict single-operator resources without repeating stand rules in every task description.
+- **Windows workspace path fix during compaction.** Executor workspace verification now normalizes Windows drive casing, slashes, and extended path prefixes so reusing an executor across stages such as Cleanup does not fail with a false workspace mismatch.
+
 # Crew 1.6.0
 
 - **Configurable coordinator model (inherited by subfeature coordinators).** **Team** now includes a **Coordinator** provider, model, and reasoning selector—pre-filled from the open chat or composer when launched via **Crew**, saved in presets and **Same as last run**, and inherited automatically by all subfeature and nested coordinators launched via `dispatch` instead of hardcoding Codex.

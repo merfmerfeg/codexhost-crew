@@ -296,7 +296,12 @@ export function enabledSharedRoles(plan) {
   const roles = plan?.roles ?? [];
   const enabled = new Set(plan?.enabledRoles ?? []);
   return roles.filter((role) => role?.shared === true && enabled.has(role.id))
-    .map(({ id, label, prompt }) => ({ id, label, prompt }));
+    .map(({ id, label, prompt, sharedRules }) => ({
+      id,
+      label,
+      prompt,
+      ...(typeof sharedRules === 'string' && sharedRules.trim() ? { sharedRules } : {}),
+    }));
 }
 
 export async function partContext(feature, rawPath, caller, requestId) {

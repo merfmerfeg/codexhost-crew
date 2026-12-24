@@ -392,12 +392,12 @@ export function activateLauncher(api, afterLaunch) {
     const sharedList = library.roles.filter(({ shared }) => shared === true);
     const enabledSharedCount = sharedList.filter(({ id }) => needed(id)).length;
     const sharedBlock = '<section class="cc-shared-section">'
-      + '<h4>Shared on-demand roles <small>'
+      + '<h4>Shared resources <small>'
       + (sharedList.length ? enabledSharedCount + ' of ' + sharedList.length + ' enabled' : 'none yet') + '</small></h4>'
       + '<p class="cc-shared-note">'
       + (sharedList.length
-        ? 'All coordinators automatically receive information about enabled shared roles and can call them directly. Stage executors are instructed to request shared resources through their coordinator.'
-        : 'Mark a role as Shared on-demand in Edit roles to add it here. All coordinators automatically receive information about enabled shared roles and can call them directly.')
+        ? 'All coordinators and stage executors automatically receive the rules configured for enabled shared resources. Coordinators call each resource owner directly.'
+        : 'Mark a role as Shared resource in Edit roles to add it here. Define separate rules for other agents and for the resource owner itself.')
       + '</p>'
       + (sharedList.length ? '<div class="cc-role-list">' + sharedList.map(roleRow).join('') + '</div>' : '')
       + '</section>';
